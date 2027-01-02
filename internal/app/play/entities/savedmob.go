@@ -15,6 +15,7 @@ import (
 
 // loadMob gives a loaded being its logic and look.
 func (s *Entities) loadMob(e *entity.Entity, c *nbt.Compound) {
+	s.settleCoat(e.Type, c)
 	m := s.newLogic(e)
 	s.loadEffects(e, &m.Living, c)
 	m.Gear = s.savedGear(c)
@@ -84,6 +85,16 @@ var usualLooks = map[key.Key][]struct {
 	"minecraft:wolf": {{"variant", "minecraft:wolf_variant", "minecraft:pale"}, {"sound_variant", "minecraft:wolf_sound_variant", "minecraft:classic"}},
 }
 
+// usualLook returns what nobody has said about how a pet looks.
+func (s *Entities) usualLook(kind registry.ID, name string) (string, bool) {
+	for _, look := range usualLooks[s.data.Entities[kind].Key] {
+		if look.saved == name && s.data.ID(look.list, look.name) != registry.None { // not every version has every look
+			return string(look.name), true
+		}
+	}
+	return "", false
+}
+
 // placeOnSeat puts a rider into the middle of what it rides, as the game says it, wherever the seat is.
 func (s *Entities) placeOnSeat(e *entity.Entity, c *nbt.Compound) {
 	if r := s.roomOf(e); r != nil && e.Vehicle != 0 {
@@ -140,9 +151,9 @@ func (s *Entities) Describe(e *entity.Entity) *nbt.Compound {
 	for _, name := range s.turnTimes(e) {
 		usual(name, int32(-1))
 	}
-	for _, look := range usualLooks[s.data.Entities[e.Type].Key] {
-		if s.data.ID(look.list, look.name) != registry.None { // not every version has every look
-			usual(look.saved, string(look.name))
+	for _, name := range heritable {
+		if v, ok := s.usualLook(e.Type, name); ok {
+			usual(name, v)
 		}
 	}
 	return c

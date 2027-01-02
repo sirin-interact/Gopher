@@ -2,6 +2,8 @@ package herder;
 
 import com.destroystokyo.paper.entity.villager.Reputation;
 import com.destroystokyo.paper.entity.villager.ReputationType;
+import io.papermc.paper.datacomponent.DataComponentType;
+import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.datacomponent.item.ResolvableProfile;
 import io.papermc.paper.text.PaperComponents;
 import java.util.ArrayList;
@@ -85,6 +87,7 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.potion.PotionEffectType;
+import org.bukkit.potion.PotionType;
 import org.bukkit.inventory.LlamaInventory;
 import org.bukkit.inventory.MainHand;
 import org.bukkit.inventory.meta.MapMeta;
@@ -265,6 +268,61 @@ public final class Herder extends JavaPlugin {
             same(1.5f, bare.getEquipment().getItemInMainHandDropChance(), "the chance of a drop");
             same(0.085f, bare.getEquipment().getBootsDropChance(), "the usual chance of a drop");
         }).remove();
+        components();
+    }
+
+    /** What beings say of themselves with the components that items have. */
+    private void components() {
+        tells(EntityType.CAT, being -> ((Cat) being).setCatType(Cat.Type.TABBY), DataComponentTypes.CAT_VARIANT, Cat.Type.TABBY);
+        tells(EntityType.CAT, being -> ((Cat) being).setCollarColor(DyeColor.LIME), DataComponentTypes.CAT_COLLAR, DyeColor.LIME);
+        tells(EntityType.PARROT, being -> ((Parrot) being).setVariant(Parrot.Variant.GREEN), DataComponentTypes.PARROT_VARIANT, Parrot.Variant.GREEN);
+        tells(EntityType.FOX, being -> ((Fox) being).setFoxType(Fox.Type.SNOW), DataComponentTypes.FOX_VARIANT, Fox.Type.SNOW);
+        tells(EntityType.SHEEP, being -> ((Sheep) being).setColor(DyeColor.PINK), DataComponentTypes.SHEEP_COLOR, DyeColor.PINK);
+        tells(EntityType.HORSE, being -> ((Horse) being).setColor(Horse.Color.BLACK), DataComponentTypes.HORSE_VARIANT, Horse.Color.BLACK);
+        tells(EntityType.TRADER_LLAMA, being -> ((Llama) being).setColor(Llama.Color.GRAY), DataComponentTypes.LLAMA_VARIANT, Llama.Color.GRAY);
+        tells(EntityType.ZOMBIE_VILLAGER, being -> ((ZombieVillager) being).setVillagerType(Villager.Type.SNOW), DataComponentTypes.VILLAGER_VARIANT, Villager.Type.SNOW);
+        tells(EntityType.TROPICAL_FISH, being -> ((TropicalFish) being).setPattern(TropicalFish.Pattern.BETTY), DataComponentTypes.TROPICAL_FISH_PATTERN, TropicalFish.Pattern.BETTY);
+        tells(EntityType.WOLF, being -> ((Wolf) being).setVariant(Wolf.Variant.ASHEN), DataComponentTypes.WOLF_VARIANT, Wolf.Variant.ASHEN);
+        tells(EntityType.ARMOR_STAND, being -> being.customName(Component.text("Bob")), DataComponentTypes.CUSTOM_NAME, Component.text("Bob"));
+        AreaEffectCloud cloud = world().spawn(field(20.5), AreaEffectCloud.class);
+        check(cloud.hasData(DataComponentTypes.POTION_CONTENTS) && cloud.getData(DataComponentTypes.POTION_CONTENTS).potion() == null, "a cloud of nothing");
+        cloud.setBasePotionType(PotionType.POISON);
+        same(PotionType.POISON, cloud.getData(DataComponentTypes.POTION_CONTENTS).potion(), "what a cloud has in it");
+        cloud.remove();
+        Mannequin alex = world().spawn(field(20.5), Mannequin.class);
+        check(alex.hasData(DataComponentTypes.PROFILE), "nobody in the place of a mannequin");
+        alex.setProfile(ResolvableProfile.resolvableProfile().name("Alex").build());
+        same("Alex", alex.getData(DataComponentTypes.PROFILE).name(), "whom a mannequin looks like");
+        alex.remove();
+        var inside = (DataComponentType.Valued<?>) org.bukkit.Registry.DATA_COMPONENT_TYPE.get(NamespacedKey.minecraft("sulfur_cube_content"));
+        if (inside != null) { // since 26.2
+            LivingEntity cube = (LivingEntity) world().spawnEntity(field(20.5), EntityType.valueOf("SULFUR_CUBE"));
+            check(!cube.hasData(inside) && cube.getData(inside) == null, "an empty cube has something in it");
+            cube.getEquipment().setItem(EquipmentSlot.BODY, new ItemStack(Material.STONE));
+            try {
+                Object stone = Class.forName("io.papermc.paper.datacomponent.item.SulfurCubeContent").getMethod("absorbedItem").invoke(cube.getData(inside));
+                same(new ItemStack(Material.STONE), stone, "what a cube has in it");
+            } catch (ReflectiveOperationException e) {
+                check(false, "a cube tells nothing: " + e);
+            }
+            cube.remove();
+        }
+        Player alice = getServer().getPlayer("Alice");
+        check(!alice.hasData(DataComponentTypes.CUSTOM_NAME) && !alice.hasData(DataComponentTypes.PROFILE), "components of Alice");
+        Item drop = world().dropItem(field(20.5), new ItemStack(Material.DIAMOND_SWORD));
+        check(!drop.hasData(DataComponentTypes.MAX_DAMAGE) && drop.getData(DataComponentTypes.MAX_DAMAGE) == null, "an item that lies there has those of its stack");
+        drop.remove();
+    }
+
+    private <T> void tells(EntityType type, Consumer<Entity> change, DataComponentType.Valued<T> part, T want) {
+        Entity being = world().spawnEntity(field(20.5), type);
+        change.accept(being);
+        same(want, being.getData(part), "the " + part.getKey() + " of a " + type);
+        check(being.hasData(part) && want.equals(being.getDataOrDefault(part, null)), "a " + type + " has no " + part.getKey());
+        being.remove();
+        Entity cow = world().spawnEntity(field(20.5), EntityType.COW);
+        check(!cow.hasData(part) && cow.getData(part) == null && cow.getDataOrDefault(part, want) == want, "a cow has " + part.getKey());
+        cow.remove();
     }
 
     /** Inventories of beings, and what they leave. */

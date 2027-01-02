@@ -58,6 +58,11 @@ public final class DataComponents {
         return type == null ? null : Forms.toJava(type, stored, Values.current().shapes().shape(component));
     }
 
+    /** toJava for a value that no item holds and that may be written in a short way. */
+    public static Object read(String component, Object stored) {
+        return toJava(component, Values.current().shapes().shape(component).normalise(stored));
+    }
+
     public static Object toStored(String component, Object value) {
         return Values.current().shapes().shape(component).normalise(Forms.toStored(value));
     }
