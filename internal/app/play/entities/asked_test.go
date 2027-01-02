@@ -2,6 +2,7 @@ package entities
 
 import (
 	"fmt"
+	"math"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -58,9 +59,13 @@ func TestWhoIsAlone(t *testing.T) {
 	p, _ := b.join("Anna", 2.5, 64, 0.5)
 	b.pass(watchEvery)
 	is("with a player", 0)
-	equal(t, "a player takes it", SetLeftAlone(p.Entity, 5), false)
-	_, ok := LeftAlone(p.Entity)
-	equal(t, "a player has it", ok, false)
+	equal(t, "a player takes it", SetLeftAlone(p.Entity, 5), true)
+	n, ok := LeftAlone(p.Entity)
+	equal(t, "a player has it", ok && n == 5, true)
+	SetLeftAlone(p.Entity, math.MaxInt32)
+	b.pass(2)
+	n, _ = LeftAlone(p.Entity)
+	equal(t, "a player has it for ever", n, math.MaxInt32)
 }
 
 // TestWhatAnimalsTell gives a cow the nature of others, which the test data lack.

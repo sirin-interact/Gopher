@@ -202,21 +202,40 @@ func (s *Entities) BreathesWater(e *entity.Entity) bool {
 	return LivingOf(e) != nil && s.data.Tagged(entityTypes, "minecraft:can_breathe_under_water", e.Type)
 }
 
-// LeftAlone returns the ticks since a player was close to a mob or somebody hurt it. Some kinds count three for each. ok is false for what is no mob.
+// LeftAlone returns the ticks since a player was close to a mob or somebody hurt it. Some kinds count three for each. What has no mind counts from
+// its first tick. ok is false for what does not live.
 func LeftAlone(e *entity.Entity) (ticks int32, ok bool) {
-	m, ok := e.Logic.(*Mob)
-	if !ok {
+	if m, ok := e.Logic.(*Mob); ok {
+		return m.mind.idle, true
+	}
+	l := LivingOf(e)
+	if l == nil {
 		return 0, false
 	}
-	return m.mind.idle, true
+	return int32(min(max(int64(e.Age)-int64(l.acted), 0), math.MaxInt32)), true
 }
 
 func SetLeftAlone(e *entity.Entity, ticks int32) bool {
-	m, ok := e.Logic.(*Mob)
-	if ok {
+	if m, ok := e.Logic.(*Mob); ok {
 		m.mind.idle = max(ticks, 0)
+		return true
 	}
-	return ok
+	l := LivingOf(e)
+	if l != nil {
+		l.acted = e.Age - max(ticks, 0)
+	}
+	return l != nil
+}
+
+// Heading returns where a mob wanted to go in the last tick, as shares of its pace: ahead, to its left and up. Those with a way of their own to swim
+// or fly want to go nowhere.
+func Heading(e *entity.Entity) (ahead, left, up float32, ok bool) {
+	m, ok := e.Logic.(*Mob)
+	if !ok || m.strode.pace <= 0 {
+		return 0, 0, 0, ok
+	}
+	share := func(speed float64) float32 { return float32(min(max(speed/float64(m.strode.pace), -1), 1)) }
+	return share(m.strode.ahead), share(m.strode.side), share(m.strode.rise), true
 }
 
 // natureIn returns what a mob knows of its own kind.

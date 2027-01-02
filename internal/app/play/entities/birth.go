@@ -441,6 +441,43 @@ func (s *Entities) battered(st item.Stack) item.Stack {
 	return s.env.Items.WithDamage(st, most-left)
 }
 
+// worth returns the points that a mob is worth, with worn of them for its gear. For most animals it is drawn by lot.
+func (s *Entities) worth(e *entity.Entity, m *Mob, worn int32) int32 {
+	if m.kind != nil && m.kind.pays != nil {
+		if own := m.kind.pays(s, m); own != usually {
+			return own
+		}
+	}
+	if x, ok := m.Nature.(*Slime); ok {
+		return x.Size
+	}
+	if m.kind == nil || m.kind.worth <= 0 || m.Baby() && !s.Types.Info(e.Type).Is("Monster") {
+		return 0
+	}
+	points := m.kind.worth
+	if points == 1 {
+		points += s.rand.Int32N(3)
+	} else if m.Baby() {
+		points = points * 5 / 2
+	}
+	return points + worn
+}
+
+// MayPay draws the points that a mob leaves when a player kills it while nothing of its gear falls that need not.
+func (s *Entities) MayPay(e *entity.Entity) (points int32, ok bool) {
+	m, ok := e.Logic.(*Mob)
+	if !ok {
+		return 0, false
+	}
+	worn := int32(0)
+	for slot, st := range m.Gear[:BodyArmor] {
+		if st.Count > 0 && (DropChance(e, uint8(slot)) <= 1 || s.env.Spells.Vanishes(st)) {
+			worn += 1 + s.rand.Int32N(gearPoints)
+		}
+	}
+	return s.worth(e, m, worn), true
+}
+
 // leave fills in what a dead being that is no player leaves behind.
 func (s *Entities) leave(e *entity.Entity, m *Mob, src Source, d *Death) {
 	l, info := s.Level(e), s.Types.Info(e.Type)
@@ -449,10 +486,7 @@ func (s *Entities) leave(e *entity.Entity, m *Mob, src Source, d *Death) {
 	if !s.rule(l, "minecraft:mob_drops") {
 		return
 	}
-	young, own := m.Baby() && !info.Is("Monster"), int32(usually)
-	if m.kind != nil && m.kind.pays != nil {
-		own = m.kind.pays(s, m)
-	}
+	young := m.Baby() && !info.Is("Monster")
 	table := info.Loot
 	if own, ok := e.Extra.String("DeathLootTable"); ok {
 		table = key.Full(own)
@@ -487,20 +521,7 @@ func (s *Entities) leave(e *entity.Entity, m *Mob, src Source, d *Death) {
 			worn += 1 + s.rand.Int32N(gearPoints)
 		}
 	}
-	if x, ok := m.Nature.(*Slime); own != usually {
-		d.worth = own
-	} else if ok {
-		d.worth = x.Size
-	} else if m.kind != nil && !young {
-		if d.worth = m.kind.worth; m.kind.worth == 1 {
-			d.worth += s.rand.Int32N(3)
-		} else if m.Baby() {
-			d.worth = d.worth * 5 / 2
-		}
-		if d.worth > 0 {
-			d.worth += worn
-		}
-	}
+	d.worth = s.worth(e, m, worn)
 	if byPlayer {
 		d.Experience = d.worth
 		if tool.Patch != nil {
