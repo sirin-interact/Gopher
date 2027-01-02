@@ -210,7 +210,7 @@ func (b *batches) AddPublish(x tick.Batch) { *b = append(*b, x) }
 // BenchmarkPlayerList is what the list of a full server costs the tick goroutine. In every tick some players answer a keep-alive.
 // The codec and the compression are the real ones, and everybody has a skin.
 func BenchmarkPlayerList(b *testing.B) {
-	for _, players := range []int{1000, 10_000} {
+	for _, players := range []int{20, 1000, 10_000} {
 		c, data := realCodec(b)
 		framer, err := frame.NewFramer(1, 1, 256, buf.Get)
 		if err != nil {
@@ -232,9 +232,10 @@ func BenchmarkPlayerList(b *testing.B) {
 			p.profile.ID = [16]byte(skin)
 			p.profile.Properties = []out.Property{{Name: "textures", Value: base64.StdEncoding.EncodeToString(skin)}}
 			p.tab.ready = true
-			p.viewer = pub.Add(&sink{wire: wire{id: uint32(i)}, space: space}, &entity.Entity{ID: entity.ID(i + 1)}, 10)
+			p.body = &entity.Entity{ID: entity.ID(i + 1)}
+			p.viewer = pub.Add(&sink{wire: wire{id: uint32(i)}, space: space}, p.body, 10)
 			p.viewer.SetListed()
-			s.players = append(s.players, p)
+			s.players, s.byID[p.profile.ID] = append(s.players, p), p
 			s.enlist(p)
 		}
 		step := func() {
@@ -267,7 +268,7 @@ func BenchmarkPlayerList(b *testing.B) {
 				again(random.IntN(players))
 			}
 		})
-		b.Run(fmt.Sprintf("pings/%d", players), func(b *testing.B) {
+		pings := func(b *testing.B) {
 			var longest, all time.Duration
 			b.ReportAllocs()
 			for b.Loop() {
@@ -288,7 +289,12 @@ func BenchmarkPlayerList(b *testing.B) {
 			}
 			b.ReportMetric(float64(longest.Microseconds())/float64(b.N), "us/longest-tick")
 			b.ReportMetric(float64(all.Microseconds())/float64(b.N), "us/round")
-		})
+		}
+		b.Run(fmt.Sprintf("pings/%d", players), pings)
+		for _, p := range s.players[1:] {
+			p.viewer.Hide(s.players[0].profile.ID)
+		}
+		b.Run(fmt.Sprintf("pings-one-hidden/%d", players), pings)
 		if len(log.lines) != 0 {
 			b.Fatalf("%v", log.lines)
 		}

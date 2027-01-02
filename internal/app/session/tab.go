@@ -3,6 +3,7 @@ package session
 import (
 	"cmp"
 	"math"
+	"math/bits"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -70,10 +71,10 @@ func drop(frames ...**buf.Frame) {
 func (s *Service) enlist(p *Player) {
 	last := len(s.groups) - 1
 	if last < 0 || len(s.groups[last].members) == tabGroupSize {
-		last++
-		if s.groups = append(s.groups, &tabGroup{}); s.told == last {
-			s.told++ // nobody else waits for news of this round, and the newcomer brings them
+		if last++; last == 0 {
+			s.told = 1 // in this round, because the newcomer brings the only news
 		}
+		s.groups = append(s.groups, &tabGroup{})
 	}
 	p.joinGroup(s.groups[last])
 }
@@ -305,7 +306,13 @@ func (s *Service) sendPings() {
 // tellPings makes one frame for all who have the same members of the group hidden, because a plugin usually hides somebody from nearly
 // everybody.
 func (s *Service) tellPings(g *tabGroup) {
-	if !slices.ContainsFunc(g.members, func(p *Player) bool { return s.opt.Publisher.Hidden(p.profile.ID) }) {
+	var secret uint32 // who is not on all lists
+	for i, p := range g.members {
+		if s.opt.Publisher.Hidden(p.profile.ID) {
+			secret |= 1 << i
+		}
+	}
+	if secret == 0 {
 		if f := s.pings(g); f != nil {
 			s.opt.Publisher.Listed(f)
 		}
@@ -318,8 +325,8 @@ func (s *Service) tellPings(g *tabGroup) {
 		}
 		var hidden uint32
 		if p.viewer.HidesAnybody() {
-			for i, other := range g.members {
-				if p.hides(other) {
+			for left := secret; left != 0; left &= left - 1 {
+				if i := bits.TrailingZeros32(left); p.hides(g.members[i]) {
 					hidden |= 1 << i
 				}
 			}
