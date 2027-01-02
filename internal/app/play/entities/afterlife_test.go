@@ -354,16 +354,50 @@ func TestPluginsGiveExperience(t *testing.T) {
 	equal(t, "left with two worn things", b.Mend(p, 100), 98)
 }
 
+// TestPluginsChangeWhatMends has the numbers of Paper, where a listener changes the thing that 10 points are about to repair by 20.
+func TestPluginsChangeWhatMends(t *testing.T) {
+	x := &jeweller{}
+	b := newMeadow(t, func(e *Env) { e.Spells, e.Listener = mending{}, x })
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	sword := func(wear int32) item.Stack { return b.env.Items.WithDamage(b.enchanted("iron_sword"), wear) }
+	for _, c := range []struct {
+		name string
+		to   item.Stack
+		wear int32
+	}{
+		{"written on", sword(30), 10},
+		{"worn less", sword(25), 5},
+		{"almost whole", sword(4), 0},
+		{"taken away", item.Stack{}, 0},
+		{"something else", b.env.Items.WithDamage(b.enchanted("iron_axe"), 20), 20},
+	} {
+		p.Inventory.Set(0, sword(30))
+		x.says = func(*int32) bool { p.Inventory.Set(0, c.to); return true }
+		equal(t, c.name+": points left", b.Mend(p, 10), 0)
+		now := p.Inventory.Get(0)
+		equal(t, c.name+": what it is", now.Item, c.to.Item)
+		equal(t, c.name+": wear", b.env.Items.Damage(now), c.wear)
+	}
+
+	orb := b.load(t, "experience_orb", geom.Vec3{X: -40, Y: 64, Z: 0.5}, "Value", int32(5))
+	x.says = func(points *int32) bool { p.Inventory.Set(0, sword(30)); *points = 1; return x.asked < 9 }
+	x.asked, x.hears = 0, true
+	p.Inventory.Set(0, sword(30))
+	equal(t, "points left when it never gets whole", b.mend(p, orb, 10), 10)
+	equal(t, "questions then", x.asked, 1)
+}
+
 // jeweller looks at the orbs that players learn from.
 type jeweller struct {
 	Quiet
 	looks []bool
 	says  func(points *int32) bool
-	asked int // without an orb
+	asked int  // without an orb
+	hears bool // also with one
 }
 
 func (x *jeweller) Mending(_ *Player, orb *entity.Entity, _ item.Stack, _ uint8, _ int32, points *int32) bool {
-	if orb == nil {
+	if orb == nil || x.hears {
 		x.asked++
 		return x.says == nil || x.says(points)
 	}

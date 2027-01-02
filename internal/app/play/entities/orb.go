@@ -382,15 +382,23 @@ func (s *Entities) mend(p *Player, orb *entity.Entity, points int32) int32 {
 		worn := s.env.Items.Damage(x.st)
 		healed := min(x.most, worn)
 		uses := int32(int64(points) * int64(healed) / int64(x.most))
-		if !s.env.Listener.Mending(p, orb, x.st, x.gear, uses, &healed) || p.Inventory.Get(x.slot) != x.st {
+		if !s.env.Listener.Mending(p, orb, x.st, x.gear, uses, &healed) {
 			break
 		}
-		healed = min(max(healed, 0), worn)
-		p.Inventory.Set(x.slot, s.env.Items.WithDamage(x.st, worn-healed))
+		now := p.Inventory.Get(x.slot) // the listener may have changed it
+		there := now.Count > 0 && now.Item == x.st.Item && s.env.Items.Damageable(now)
+		if there {
+			worn = s.env.Items.Damage(now)
+			healed = min(max(healed, 0), worn)
+			p.Inventory.Set(x.slot, s.env.Items.WithDamage(now, worn-healed))
+		}
 		if orb == nil {
 			return points - uses
 		}
-		if uses = int32(int64(points) * int64(healed) / int64(x.most)); healed == 0 {
+		if !there {
+			break
+		}
+		if uses = int32(int64(points) * int64(healed) / int64(x.most)); healed == 0 || uses == 0 && now != x.st { // or a listener could keep it worn for ever
 			break
 		}
 		points -= uses
