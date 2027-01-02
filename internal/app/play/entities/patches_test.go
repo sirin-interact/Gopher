@@ -2,17 +2,20 @@ package entities
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"math"
 	"math/rand/v2"
 	"slices"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/port/fake"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
 func TestPatchesFindWhatIsAround(t *testing.T) {
@@ -239,6 +242,55 @@ func TestHeadcount(t *testing.T) {
 		}
 		if !slices.IsSortedFunc(c.homes, func(a, b flock) int { return cmp.Or(byPatch(a.home, b.home)) }) {
 			t.Error("the homes are not in order")
+		}
+	}
+}
+
+// TestWorkersCountTogether has so many chunks with beings that the workers share them, and an engine that decides who counts where.
+func TestWorkersCountTogether(t *testing.T) {
+	scene := func(workers int) string {
+		b, slots := newRealLab(t, 12)
+		h, err := b.readHabitat([]byte(oldBiome))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.habitats, b.env.Sky = []habitat{h, h}, &testSky{darkness: night}
+		b.place(-192, -62, -192, 191, -62, 191, "stone")
+		b.light(-64)
+		for i := range 12 {
+			b.join(fmt.Sprint("Guest", i), float64(i%4*96-144), -61, float64(i/4*128-128))
+		}
+		for i := range 24 * 24 {
+			b.put([]string{"zombie", "cow"}[i%2], float64(i%24*16-184), -61, float64(i/24*16-184))
+		}
+		for e := range b.rooms[0].ents.All() {
+			if m, ok := e.Logic.(*Mob); ok {
+				m.wild, e.Still = true, true
+			}
+		}
+		pool := work.NewPool(workers)
+		defer pool.Close()
+		e := tick.New(tick.Options{Clock: noWait(), Pool: pool, Plugins: &fake.Plugins{}, Slots: slots, Online: func() int { return 1 }, Log: testLog{t}, Quiet: true})
+		e.AddLevel(b.level)
+		b.Install(e, workers)
+		c, ticks := &b.rooms[0].census, 0
+		e.AddEnd(system{"stop", func(*tick.Tick) {
+			if ticks++; ticks == 2*countEvery {
+				e.Stop("done")
+			}
+		}})
+		if err := e.Run(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if len(c.parts) < 2 || c.total[0] == 0 || len(c.charges) == 0 {
+			t.Errorf("%d workers: %v in %d parts, of whom %d keep others away", workers, c.total, len(c.parts), len(c.charges))
+		}
+		return fmt.Sprint(c.total, c.at, c.charges, b.hash())
+	}
+	alone := scene(1)
+	for _, workers := range []int{2, 8} {
+		if got := scene(workers); got != alone {
+			t.Errorf("%d workers count %.200s, one counts %.200s", workers, got, alone)
 		}
 	}
 }
