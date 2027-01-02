@@ -632,7 +632,7 @@ func (e *emitter) vslot(k *call) {
 	c.Int(2)
 	c.Op(w.I32Shl)
 	c.Mem(w.I32Load, vtablesAt)
-	c.Mem(w.I32Load, k.index*4)
+	c.Mem(w.I32Load, displaySize+k.index*4)
 }
 
 // real calls a function of WebAssembly, or Go when there is none. aside says that this code is not always reached.
@@ -771,7 +771,7 @@ func (e *emitter) real(b *block, i int32, k *call, aside bool) {
 			c.Get(e.t[0])
 			c.Int(2)
 			c.Op(w.I32Shl, w.I32Add)
-			c.Mem(w.I32Load, 0)
+			c.Mem(w.I32Load, displaySize)
 			c.Op(w.Else)
 			slotOf(func() { c.Get(member) })
 			c.Op(w.End)

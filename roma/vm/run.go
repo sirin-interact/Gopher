@@ -633,28 +633,35 @@ func (j *jit) install(m *Method, slot uint32) {
 		}
 		if m.VIndex >= 0 && !m.Class.IsInterface() {
 			if int(m.VIndex) < len(c.VTable) && c.VTable[m.VIndex] == m {
-				atomic.StoreUint32((*uint32)(vm.at(t+uint32(m.VIndex)*4)), slot)
+				atomic.StoreUint32((*uint32)(vm.at(t+displaySize+uint32(m.VIndex)*4)), slot)
 			}
 			continue
 		}
 		for i, x := range c.VTable {
 			if x == m {
-				atomic.StoreUint32((*uint32)(vm.at(t+uint32(i)*4)), slot)
+				atomic.StoreUint32((*uint32)(vm.at(t+displaySize+uint32(i)*4)), slot)
 			}
 		}
 	}
 }
 
+// displaySize is the room for the classes above a class, from Object on, in front of its vtable. Whether an object is of a class that is not too
+// deep is seen from one of them. For null it is a part of the page 0, where nothing but 0 is.
+const displaySize = 8 * 4
+
 // mirrorVTable writes the slots of the vtable of a class to where compiled code looks. It runs when the class is linked.
 func (vm *VM) mirrorVTable(c *Class) bool {
-	t := vm.staticRoom(uint32(len(c.VTable))*4 + 4)
+	t := vm.staticRoom(displaySize + uint32(len(c.VTable))*4 + 4)
 	if t == 0 {
 		return false
+	}
+	for i, k := range c.Supers[:min(len(c.Supers), displaySize/4)] {
+		*(*uint32)(vm.at(t + uint32(i)*4)) = k.Index
 	}
 	atomic.StoreUint32((*uint32)(vm.at(vtablesAt+c.Index*4)), t)
 	for i, m := range c.VTable { // after the table is known, so that whoever installs a method meanwhile writes as well
 		if s := m.slot.Load(); s != 0 {
-			atomic.StoreUint32((*uint32)(vm.at(t+uint32(i)*4)), s)
+			atomic.StoreUint32((*uint32)(vm.at(t+displaySize+uint32(i)*4)), s)
 		}
 	}
 	return true

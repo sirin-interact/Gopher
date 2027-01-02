@@ -1197,12 +1197,27 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 		if f := e.about(d - 1); f.known && f.bits == 0 || f.class != nil && f.class.Is(e.vm.Class(uint32(arg))) {
 			return
 		}
-		e.get(d - 1)
-		e.branchIf(func() {
-			e.subclass(func() { e.get(d - 1); c.Mem(w.I32Load, 0) }, func() { c.Int(arg) })
+		fail := func() {
 			c.Op(w.I32Eqz)
 			e.fail(b, i, throwCast, func() { e.get(d - 1) }, func() { c.Int(arg) })
-		})
+		}
+		if k := e.vm.Class(uint32(arg)); k.shallow() {
+			e.above(d-1, k)
+			c.Op(w.I32Eqz)
+			e.branchIf(func() {
+				e.get(d - 1)
+				c.Op(w.I32Eqz)
+				fail()
+			})
+			return
+		}
+		e.get(d - 1)
+		c.Begin(w.If, w.Void)
+		e.labels = append(e.labels, label{nil, 0, false})
+		e.subclass(func() { e.get(d - 1); c.Mem(w.I32Load, 0) }, func() { c.Int(arg) })
+		fail()
+		e.labels = e.labels[:len(e.labels)-1]
+		c.Op(w.End)
 	case op.Instanceof:
 		if uint16(word) != qInstance {
 			e.get(d - 1)
@@ -1220,6 +1235,11 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 			c.Int(int32(v))
 			set(d-1, kindInt)
 			e.give(d-1, fact{known: true, bits: v})
+			return
+		}
+		if k := e.vm.Class(uint32(arg)); k.shallow() {
+			e.above(d-1, k)
+			set(d-1, kindInt)
 			return
 		}
 		e.get(d - 1)
@@ -1369,6 +1389,24 @@ func (e *emitter) barrier(old func()) {
 	old()                 // when it is another one by now, whoever has written that has recorded the first
 	c.With(w.Call, hostPre)
 	c.Op(w.End, w.End)
+}
+
+// shallow reports whether the display tells which objects are of this class.
+func (c *Class) shallow() bool {
+	return !c.IsInterface() && c.Elem == nil && c.Prim == 0 && len(c.Supers) <= displaySize/4
+}
+
+// above pushes whether an operand is an object of a shallow class, which null is not.
+func (e *emitter) above(d int, k *Class) {
+	c := e.c
+	e.get(d)
+	c.Mem(w.I32Load, 0)
+	c.Int(2)
+	c.Op(w.I32Shl)
+	c.Mem(w.I32Load, vtablesAt)
+	c.Mem(w.I32Load, uint32(len(k.Supers)-1)*4)
+	c.Int(int32(k.Index))
+	c.Op(w.I32Eq)
 }
 
 // subclass pushes whether the class a is the class b or below it. With the highest bit set, b is an array class and a has to fit into it.
