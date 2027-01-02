@@ -243,8 +243,8 @@ silent global misc.use-map-color-cache 9
 silent global players.connection-shuffle-interval 9
 silent global spark.enable-immediately 9
 silent global spark.enabled 9
-silent global watchdog.early-warning-delay 9
-silent global watchdog.early-warning-every 9
+honoured global watchdog.early-warning-delay 9000
+honoured global watchdog.early-warning-every 9000
 silent global chunk-loading-advanced.auto-config-send-distance false
 honoured global chunk-loading-basic.player-max-chunk-load-rate 3
 silent world chunks.flush-regions-on-save 9
@@ -256,7 +256,7 @@ silent world misc.update-pathfinding-on-block-update 9
 honoured world hopper.cooldown-when-full false
 silent world chunks.prevent-moving-into-unloaded-chunks true
 silent bukkit settings.use-map-color-cache 9
-silent bukkit settings.warn-on-overload 9
+honoured bukkit settings.warn-on-overload false
 silent bukkit settings.plugin-profiling 9
 silent bukkit aliases 9
 silent spigot settings.netty-threads 9
@@ -520,3 +520,5 @@ honoured world entities.tracking-range-y.misc 3
 honoured world entities.tracking-range-y.monster 3
 honoured world entities.tracking-range-y.other 3
 honoured world entities.tracking-range-y.player 3
+honoured global misc.deprecated-verbose true
+honoured bukkit settings.deprecated-verbose false

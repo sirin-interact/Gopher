@@ -798,6 +798,26 @@ func TestWatchdogSeesWhatArrives(t *testing.T) {
 	}
 }
 
+func TestWatchdogWarnsNobodyWhoDoesNotWantIt(t *testing.T) {
+	r := newRig(t, func(o *Options) { o.Watchdog = Watchdog{Warn: -1, Timeout: 500 * time.Millisecond} })
+	r.runUntilDone()
+	release := make(chan struct{})
+	r.Engine().Post(func() {
+		r.Engine().AddSerial(systemFunc{"endless", func(*tick.Tick) { <-release }})
+	})
+	select {
+	case <-r.exits:
+	case <-time.After(10 * time.Second):
+		t.Error("a stuck server was left alone")
+	}
+	if log := r.log.String(); strings.Contains(log, "WARN: The server has been stuck") || !strings.Contains(log, "Giving up") {
+		t.Errorf("log: %s", log)
+	}
+	r.Stop(Command)
+	close(release)
+	r.wantCode(ExitOK)
+}
+
 func TestWatchdogLeavesAQuietServerAlone(t *testing.T) {
 	r := newRig(t, func(o *Options) {
 		o.Watchdog = Watchdog{Warn: 500 * time.Millisecond, Every: time.Second, Timeout: 700 * time.Millisecond}

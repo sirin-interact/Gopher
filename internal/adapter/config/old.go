@@ -13,11 +13,13 @@ var (
 		"messages.kick.shutdown":   "settings.shutdown-message",
 		"misc.auto-save-interval":  "ticks-per.autosave",
 		"misc.connection-throttle": "settings.connection-throttle",
+		"misc.deprecated-verbose":  "settings.deprecated-verbose",
 		"misc.enable-end":          "settings.allow-end",
 		"misc.minimum-api":         "settings.minimum-api",
 		"misc.permissions-file":    "settings.permissions-file",
 		"misc.query-plugins":       "settings.query-plugins",
 		"misc.update-folder":       "settings.update-folder",
+		overloadWarning:            overloadWarning,
 		"misc.world-container":     "settings.world-container",
 	}
 	bukkitWorld = map[string]string{
@@ -214,6 +216,9 @@ var structureSets = func() (names []string) {
 
 // unknownCommand is only in spigot.yml. The files of Paper 26.4 have no place for it.
 const unknownCommand = "messages.unknown-command"
+
+// overloadWarning is only in bukkit.yml, for the same reason.
+const overloadWarning = "settings.warn-on-overload"
 
 // oldMessages are former defaults. Nobody chose them, so the game's own translated messages take their place.
 var oldMessages = map[string]string{
