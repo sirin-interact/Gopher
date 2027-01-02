@@ -2,7 +2,6 @@ package native
 
 import (
 	"context"
-	"errors"
 	"net"
 	"net/netip"
 	"os"
@@ -165,11 +164,7 @@ func lookup(t *vm.Thread, name vm.Ref, want int32) uint64 {
 		all = append(append([]netip.Addr(nil), six...), four...)
 	}
 	if len(all) == 0 {
-		why := "Name or service not known"
-		if d, _ := errors.AsType[*net.DNSError](err); d != nil && (d.IsTemporary || d.IsTimeout) {
-			why = "Temporary failure in name resolution"
-		}
-		t.Throw("java/net/UnknownHostException", h+": "+why)
+		t.Throw("java/net/UnknownHostException", unknownHost(h, err))
 		return 0
 	}
 	r := t.NewArray(t.VM.ArrayOf(t.LoadClass(t.VM.Boot, "java/net/InetAddress")), len(all))

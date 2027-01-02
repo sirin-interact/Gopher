@@ -3,6 +3,8 @@
 package native
 
 import (
+	"errors"
+	"net"
 	"os"
 	"os/user"
 	"strings"
@@ -57,4 +59,12 @@ func zone(string) string {
 		}
 	}
 	return ""
+}
+
+// unknownHost is what the library says about a name without an address.
+func unknownHost(name string, err error) string {
+	if d, _ := errors.AsType[*net.DNSError](err); d != nil && (d.IsTemporary || d.IsTimeout) {
+		return name + ": Temporary failure in name resolution"
+	}
+	return name + ": Name or service not known"
 }

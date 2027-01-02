@@ -52,13 +52,21 @@ func winCall(t *vm.Thread, f func() error) error {
 	return err
 }
 
-// reason words an error of the system as the Java classes of the library show it.
+// reason words an error of the system as the library shows it: in the language of the system and without the full stop.
 func reason(err error) string {
 	var n windows.Errno
-	if errors.As(err, &n) {
+	if !errors.As(err, &n) {
+		return err.Error()
+	}
+	if s := winsockReason[n]; s != "" {
+		return s
+	}
+	var b [600]uint16
+	k, e := windows.FormatMessage(windows.FORMAT_MESSAGE_FROM_SYSTEM|windows.FORMAT_MESSAGE_IGNORE_INSERTS|windows.FORMAT_MESSAGE_ARGUMENT_ARRAY, 0, uint32(n), 0, b[:], nil)
+	if e != nil {
 		return n.Error()
 	}
-	return err.Error()
+	return strings.TrimRight(windows.UTF16ToString(b[:k]), ".\r\n ")
 }
 
 // failed throws an IOException for an error of the system.
@@ -372,7 +380,7 @@ func registerStreams(m *vm.VM) {
 		},
 
 		"java/io/FileInputStream.open0(Ljava/lang/String;)V": func(t *vm.Thread, a vm.Args) uint64 {
-			return openFile(t, a, windows.GENERIC_READ, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, false)
+			return openFile(t, a, windows.GENERIC_READ, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, windows.OPEN_EXISTING, 0, false)
 		},
 		"java/io/FileInputStream.read0()I":         readByte,
 		"java/io/FileInputStream.readBytes([BII)I": readBytes,
@@ -451,7 +459,7 @@ func registerStreams(m *vm.VM) {
 		"java/io/FileOutputStream.writeBytes([BIIZ)V": writeBytes,
 
 		"java/io/RandomAccessFile.open0(Ljava/lang/String;I)V": func(t *vm.Thread, a vm.Args) uint64 {
-			access, creation, flags := uint32(windows.GENERIC_READ), uint32(windows.OPEN_EXISTING), uint32(windows.FILE_FLAG_BACKUP_SEMANTICS)
+			access, creation, flags := uint32(windows.GENERIC_READ), uint32(windows.OPEN_EXISTING), uint32(0)
 			if mode := a.Int(2); mode&2 != 0 {
 				access |= windows.GENERIC_WRITE
 				creation = windows.OPEN_ALWAYS
@@ -611,7 +619,9 @@ func registerFileSystem(m *vm.VM) {
 				}
 			}
 			if mode&1 != 0 && dir {
-				if _, e := create(t, p, windows.FILE_LIST_DIRECTORY, share, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS); e != nil {
+				if h, e := create(t, p, windows.FILE_LIST_DIRECTORY, share, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS); e == nil {
+					windows.CloseHandle(h)
+				} else {
 					return 0
 				}
 			}
@@ -659,28 +669,14 @@ func registerFileSystem(m *vm.VM) {
 			return fileExists | fileRegular
 		},
 		"java/io/WinNTFileSystem.getDriveDirectory(I)Ljava/lang/String;": func(t *vm.Thread, a vm.Args) uint64 {
-			n, err := windows.GetLogicalDriveStrings(0, nil)
-			if err != nil || n == 0 {
+			// Each drive has a current folder. 1 is A:.
+			p, err := windows.FullPath(string(rune('A'+a.Int(1)-1)) + ":.")
+			if err != nil || len(p) < 2 {
 				return 0
 			}
-			buf := make([]uint16, n)
-			if _, err = windows.GetLogicalDriveStrings(n, &buf[0]); err != nil {
-				return 0
-			}
-			var l []string
-			for i := 0; i < int(n)-1; {
-				j := i
-				for j < len(buf) && buf[j] != 0 {
-					j++
-				}
-				l = append(l, windows.UTF16ToString(buf[i:j]))
-				i = j + 1
-			}
-			if d := int(a.Int(0)); d < len(l) {
-				return uint64(t.NewString(l[d]))
-			}
-			return 0
+			return uint64(t.NewString(p[2:]))
 		},
+
 		"java/io/WinNTFileSystem.getFinalPath0(Ljava/lang/String;)Ljava/lang/String;": func(t *vm.Thread, a vm.Args) uint64 {
 			h, err := openQuery(t, t.VM.Text(a.Ref(1)))
 			if err != nil {
@@ -1271,7 +1267,15 @@ func registerDispatch(m *vm.VM) {
 			return vm.Long(int64(total))
 		},
 
-		i + "configureBlocking(Ljava/io/FileDescriptor;Z)V": func(*vm.Thread, vm.Args) uint64 { return 0 }, // the system has no such thing for these
+		i + "configureBlocking(Ljava/io/FileDescriptor;Z)V": func(t *vm.Thread, a vm.Args) uint64 {
+			if valid(handleOf(t, a.Ref(0))) {
+				return 0 // a file
+			}
+			if err := setBlocking(rawHandle(t, a.Ref(0)), a.Bool(1)); err != nil {
+				return failed(t, err)
+			}
+			return 0
+		},
 		i + "drain(I)Z": func(t *vm.Thread, a vm.Args) uint64 {
 			h := windows.Handle(uintptr(uint32(a.Int(0))))
 			var avail uint32
