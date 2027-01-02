@@ -137,6 +137,9 @@ func TestTallPlants(t *testing.T) {
 	s.put(p3(5, 1, 5), "cactus")
 	s.put(p3(9, 1, 9), "bamboo_sapling")
 	s.until(200000, "cane, cactus and bamboo", func() bool {
+		if s.name(p3(5, 2, 5)) == "cactus_flower" { // one in ten cacti ends with it
+			s.raw(p3(5, 2, 5), "air")
+		}
 		return s.name(p3(0, 3, 0)) == "sugar_cane" && s.name(p3(5, 2, 5)) == "cactus" && s.name(p3(9, 10, 9)) == "bamboo"
 	})
 	s.expect(p3(0, 4, 0), "air")
