@@ -487,7 +487,7 @@ const strikePause = 20 // ticks
 
 func standsDown(t *thought) {
 	t.halt()
-	t.m.mind.pursuit.climbs = false
+	t.m.mind.pursuit.over = true // but who can climb still goes where it wanted to
 	t.plan(deed{do: threatens})
 }
 
