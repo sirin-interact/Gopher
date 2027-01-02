@@ -13,6 +13,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.UnsafeValues;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -50,15 +51,15 @@ public final class PlainPlugin extends JavaPlugin implements Listener {
         getLogger().info("CHECK package=" + Bukkit.getServer().getClass().getPackage().getName());
         getLogger().info("CHECK provider=" + JavaPlugin.getProvidingPlugin(PlainPlugin.class).getName());
         getLogger().info("CHECK commandMap=" + commandMapField());
-        getLogger().info("CHECK biomes=" + biomes());
         getLogger().info("CHECK resolved=" + resolved());
         getLogger().info("CHECK broken serializers=" + brokenSerializers());
     }
 
-    /** The host does not have this method yet. */
-    private static String biomes() {
+    /** The host does not have this method, and by its description Paper does nothing but fail there. */
+    @SuppressWarnings("removal")
+    private static String category(Player player) {
         try {
-            return "those of " + Bukkit.getWorlds().getFirst().vanillaBiomeProvider();
+            return "it is " + player.getCategory();
         } catch (UnsupportedOperationException e) {
             return "refused";
         }
@@ -127,6 +128,7 @@ public final class PlainPlugin extends JavaPlugin implements Listener {
     public static final class Failing implements Listener {
         @EventHandler(priority = EventPriority.LOWEST)
         public void onJoin(PlayerJoinEvent event) {
+            Bukkit.getLogger().info("CHECK category=" + category(event.getPlayer()));
             throw new IllegalStateException("a handler of PlainPlugin fails on purpose");
         }
     }

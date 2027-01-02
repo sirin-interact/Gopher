@@ -321,6 +321,47 @@ final class TerrainChecks {
         Bukkit.unloadWorld(world, false);
     }
 
+    /** A provider of a plugin may ask what the game would have taken. Only other chunks have to be made for that. */
+    public static void pluginsSeeTheBiomesOfTheGame() {
+        World made = create("swapped", new ChunkGenerator() {
+            @Override
+            public boolean shouldGenerateNoise() {
+                return true;
+            }
+
+            @Override
+            public BiomeProvider getDefaultBiomeProvider(WorldInfo info) {
+                return new BiomeProvider() {
+                    @Override
+                    public Biome getBiome(WorldInfo info, int x, int y, int z) {
+                        return info.vanillaBiomeProvider().getBiome(info, x + (x & 16), y, z) == Biome.DESERT ? Biome.JUNGLE : Biome.SWAMP;
+                    }
+
+                    @Override
+                    public List<Biome> getBiomes(WorldInfo info) {
+                        return List.of(Biome.JUNGLE, Biome.SWAMP);
+                    }
+                };
+            }
+        });
+        byte[] desert = Sections.bytes(new char[] {(char) Registries.BIOMES.of(Biome.DESERT)});
+        core.extras().wilds.clear();
+        core.extras().wild = (x, z) -> new NewChunk(x, z, List.of(), List.of(desert), NbtWriter.file(Compound.of("tiles", List.of())));
+        same(Biome.DESERT, made.vanillaBiomeProvider().getBiome(made, 70, BOTTOM - 9, 70));
+        same(List.of(1), core.extras().wilds);
+        for (int x = 0; x < 2; x++) {
+            Events.ChunkGenerate chunk = core.generate(id(made), x, 0, List.of(Sections.bytes(new char[] {0})), List.of(), List.of(desert));
+            char[] biomes = Sections.chars(chunk.biomes().getFirst());
+            same(Registries.BIOMES.of(Biome.JUNGLE), (int) biomes[0]);
+            same(List.of(1, 1).subList(0, 1 + x), core.extras().wilds);
+        }
+        core.extras().wild = (x, z) -> {
+            throw new OpException(Err.UNSUPPORTED, "a plugin makes all of it");
+        };
+        fails(UnsupportedOperationException.class, () -> made.vanillaBiomeProvider().getBiome(made, 900, 0, 0));
+        Bukkit.unloadWorld(made, false);
+    }
+
     /** Land that is missing costs the whole chunk until it is there. */
     public static void populatorsWaitForTheLandAround() {
         World world = wild("steppe");

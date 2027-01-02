@@ -603,12 +603,16 @@ public final class MemoryCore implements Link {
     }
 
     public Events.ChunkGenerate generate(int world, int x, int z, List<byte[]> sections, List<byte[]> mobs) {
+        return generate(world, x, z, sections, mobs, List.of());
+    }
+
+    public Events.ChunkGenerate generate(int world, int x, int z, List<byte[]> sections, List<byte[]> mobs, List<byte[]> biomes) {
         Out out = new Out();
         out.i32(world);
         out.i32(x);
         out.i32(z);
         out.list(sections, Out::bytes);
-        out.list(List.<byte[]>of(), Out::bytes);
+        out.list(biomes, Out::bytes);
         out.list(List.<byte[]>of(), Out::bytes);
         out.list(mobs, Out::bytes);
         out.list(List.<Pos>of(), Out::pos);

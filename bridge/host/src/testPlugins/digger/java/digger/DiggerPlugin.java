@@ -1,5 +1,7 @@
 package digger;
 
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
@@ -10,10 +12,12 @@ import org.bukkit.ChunkSnapshot;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.WorldCreator;
+import org.bukkit.block.Biome;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Animals;
 import org.bukkit.entity.Entity;
+import org.bukkit.generator.BiomeProvider;
 import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.generator.WorldInfo;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -22,6 +26,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 public final class DiggerPlugin extends JavaPlugin {
     private static final long SEED = 4711;
     private static final int SIDE = 6;
+    private static final int PLACES = 64;
 
     @Override
     public ChunkGenerator getDefaultWorldGenerator(String world, String id) {
@@ -36,10 +41,49 @@ public final class DiggerPlugin extends JavaPlugin {
             ChunkGenerator generator = parts.contains("chunkwise") ? new Chunkwise(parts) : new Chosen(parts);
             World world = new WorldCreator(name).seed(SEED).generator(generator).createWorld();
             getLogger().info("opened " + world.getName());
+        } else if (arguments[0].equals("biomes")) {
+            getLogger().info("biomes " + biomes(new WorldCreator(name).seed(SEED).createWorld(), new WorldCreator(name + "2").seed(SEED)
+                    .generator(new Chosen(Set.of("noise"))).biomeProvider(new Swapped()).createWorld()) + " done");
         } else {
             getLogger().info("in " + name + " are " + count(Bukkit.getWorld(name), Integer.parseInt(arguments[2]), Integer.parseInt(arguments[3])) + " done");
         }
         return true;
+    }
+
+    /** How many places of the second world have the other biome of what the first one has. */
+    private static Map<String, Integer> biomes(World usual, World swapped) {
+        Map<String, Integer> found = new TreeMap<>();
+        BiomeProvider vanilla = usual.vanillaBiomeProvider();
+        List<Biome> all = vanilla.getBiomes(usual);
+        Set<Biome> kinds = new HashSet<>();
+        for (int i = 0; i < PLACES; i++) {
+            int x = i % 8 * 96 - 288; // plugins are asked for 4 by 4 by 4 blocks at once
+            int y = i % 5 * 60 - 60;
+            int z = i / 8 * 104 - 300;
+            Biome biome = usual.getBiome(x, y, z);
+            kinds.add(biome);
+            found.merge(biome == vanilla.getBiome(usual, x, y, z) && all.contains(biome) ? "same" : "other", 1, Integer::sum);
+            found.merge(swapped.getBiome(x, y, z) == Swapped.of(biome) ? "swapped" : "wrong", 1, Integer::sum);
+        }
+        found.put("kinds", kinds.size());
+        return found;
+    }
+
+    /** Puts a desert where the game has a forest or a river, and a swamp everywhere else. */
+    private static final class Swapped extends BiomeProvider {
+        static Biome of(Biome usual) {
+            return usual == Biome.FOREST || usual == Biome.RIVER ? Biome.DESERT : Biome.SWAMP;
+        }
+
+        @Override
+        public Biome getBiome(WorldInfo world, int x, int y, int z) {
+            return of(world.vanillaBiomeProvider().getBiome(world, x, y, z));
+        }
+
+        @Override
+        public List<Biome> getBiomes(WorldInfo world) {
+            return List.of(Biome.DESERT, Biome.SWAMP);
+        }
     }
 
     private static Map<String, Integer> count(World world, int fromX, int fromZ) {

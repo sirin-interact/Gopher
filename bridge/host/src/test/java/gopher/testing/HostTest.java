@@ -133,8 +133,8 @@ class HostTest {
                 () -> assertTrue(run.logged("Nobody sees the command fragile")),
                 () -> assertEquals("false", run.results("as").get(1), "whether a player finds a command that is not for him"),
                 () -> assertTrue(run.logged("Could not pass event PlayerJoinEvent to PlainPlugin v1.0")),
-                () -> assertEquals(List.of("refused"), run.checks("biomes")),
-                () -> assertTrue(run.logged("Lorg/bukkit/generator/BiomeProvider; [PlainPlugin at plain.PlainPlugin] -> throws")));
+                () -> assertEquals(List.of("refused"), run.checks("category")),
+                () -> assertTrue(run.logged("Lorg/bukkit/entity/EntityCategory; [PlainPlugin at plain.PlainPlugin] -> throws")));
         checkTree(run.results("node"));
     }
 

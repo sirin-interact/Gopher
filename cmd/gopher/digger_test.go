@@ -89,6 +89,25 @@ func TestPartsOfTheGame(t *testing.T) {
 	})
 }
 
+// TestPluginsAskForTheBiomesOfTheGame has one change what the game would take.
+func TestPluginsAskForTheBiomesOfTheGame(t *testing.T) {
+	jar := diggerJar(t)
+	oneByOne(t, func(t *testing.T, kit *kit) {
+		k := *kit
+		k.args = hostOptions
+		r := k.startLand(t, k.landFolder(t, "view-distance=3\nsimulation-distance=3\n", jar))
+		r.command("digger biomes usual")
+		said := regexp.MustCompile(`biomes \{kinds=(\d+), (.*)\} done`)
+		r.expect(said, landLimit)
+		found := said.FindStringSubmatch(r.output())
+		if kinds, _ := strconv.Atoi(found[1]); kinds < 3 || found[2] != "same=64, swapped=64" {
+			t.Errorf("the biomes are %s", found[0])
+		}
+		r.command("stop")
+		r.wantEnd(exitOK)
+	})
+}
+
 func (r *running) misses(what string, found map[string]int, kinds ...string) {
 	r.Helper()
 	for _, kind := range kinds {
