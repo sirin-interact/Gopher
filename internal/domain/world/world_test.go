@@ -136,6 +136,10 @@ func TestOutsideTheWorld(t *testing.T) {
 	if _, ok := w.Set(geom.BlockPos{}, testStates); ok {
 		t.Error("stored an unknown state")
 	}
+	w.Fixed = true
+	if _, ok := w.Set(geom.BlockPos{}, stone); ok {
+		t.Error("changed a fixed world")
+	}
 }
 
 func TestBindRejectsBadDimensions(t *testing.T) {

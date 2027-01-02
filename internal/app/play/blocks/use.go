@@ -830,7 +830,7 @@ func (l *level) pourInto(at pos, fluid state, own registry.ID, by Player, costs 
 	s := l.get(at)
 	k, wet := l.kind(s), t.Liquid(fluid) == block.Water
 	holds := wet && (k.is(waterPlant) || l.wettable(s, by))
-	if !holds && (t.Any(s, registry.Solid) || k.is(portal) && !l.b.is(s, l.b.known.portal)) || !costs.paid() {
+	if l.world.Fixed || !holds && (t.Any(s, registry.Solid) || k.is(portal) && !l.b.is(s, l.b.known.portal)) || !costs.paid() {
 		return false
 	}
 	if wet && l.hot(at) {
