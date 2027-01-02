@@ -45,6 +45,13 @@ func testSurveyor(t *testing.T, k *kit) {
 	r.says(`has the following block data: "well"`)
 
 	surveys("Pistons", 4, -60, 2, "pushed=STONE EAST out pushed PISTON_HEAD EAST out head", "pulled=STONE WEST back pushed STICKY_PISTON WEST back head")
+
+	if k.version == "1.21.11" || k.version == "26.1.2" {
+		surveys("Hearts", 2, -60, 12, "heart=missing")
+	} else {
+		surveys("Hearts", 2, -60, 12, "heart=null CREAKING true true true null", "spreads=CREAKING_HEART RESIN_CLUMP", "resin=null RESIN_CLUMP true",
+			"nowhere=IllegalStateException", "another=true true true", "the first one=false true", "the second one=true true", "without a heart=false")
+	}
 	r.command("stop")
 	r.wantEnd(exitOK)
 }

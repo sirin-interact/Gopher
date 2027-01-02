@@ -304,6 +304,59 @@ func switched(on bool) int {
 	return 0
 }
 
+func TestHeartsTakeOrders(t *testing.T) {
+	heartScenes(t, func(t *testing.T, s *scene, n *heartNews) {
+		at := p3(0, 5, 0)
+		d := s.heart(at)
+		asks := func(what string) any {
+			t.Helper()
+			answer, ok := s.b.Order(s.l.Level, at, what, nil)
+			if !ok {
+				t.Errorf("a heart knows nothing of %q", what)
+			}
+			return answer
+		}
+		s.crowd.creaks.crowded = true
+		if got := asks("creaking"); got != nil || s.creakings() != 0 {
+			t.Errorf("without room: %v", got)
+		}
+		s.crowd.creaks.crowded = false
+		id, _ := asks("creaking").(int32)
+		e := s.l.Ents.ByID(entity.ID(id))
+		if e == nil || d.creaking != e.UUID || len(n.sounds) != 1 {
+			t.Fatalf("number %d came, the heart knows %v, with %d sounds", id, d.creaking, len(n.sounds))
+		}
+		if got := asks("creaking"); got != nil || s.creakings() != 1 {
+			t.Errorf("%d creakings, the second one is %v", s.creakings(), got)
+		}
+
+		x := &ranger{}
+		s.b.env.Listener = x
+		clumps := func() (n int) {
+			for x := int32(-4); x <= 4; x++ {
+				for y := int32(0); y <= 10; y++ {
+					for z := int32(-4); z <= 4; z++ {
+						n += switched(s.name(p3(x, y, z)) == "resin_clump")
+					}
+				}
+			}
+			return n
+		}
+		x.no = "become"
+		if got := asks("resin"); got != nil || clumps() != 0 {
+			t.Errorf("refused, and yet there are %d clumps, one at %v", clumps(), got)
+		}
+		x.no = ""
+		got, _ := asks("resin").([]int32)
+		if len(got) != 3 || clumps() != 1 || s.name(p3(got[0], got[1], got[2])) != "resin_clump" {
+			t.Errorf("%d clumps, one should be at %v", clumps(), got)
+		}
+		if _, ok := s.b.Order(s.l.Level, p3(0, 6, 0), "resin", nil); ok {
+			t.Error("a log is a heart")
+		}
+	})
+}
+
 func TestHeartResin(t *testing.T) {
 	heartScenes(t, func(t *testing.T, s *scene, _ *heartNews) {
 		at := p3(5, 5, 5)

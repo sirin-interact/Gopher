@@ -65,6 +65,11 @@ func (b *Blocks) Order(l *tick.Level, at geom.BlockPos, what string, v *nbt.Comp
 		}
 		style, _ := v.Int32("style")
 		x.announce(at, s, 1, uint8(style))
+	case "creaking", "resin":
+		if d, ok := x.dataAt(at).(*heart); ok {
+			return x.orderHeart(at, d, what), true
+		}
+		return nil, false
 	case "noise": // a game event, whatever block is there
 		what, named := v.Int32("event")
 		if !named || what < 0 {

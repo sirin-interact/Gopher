@@ -42,6 +42,7 @@ public final class BlockStates {
             Map.entry("org.bukkit.block.DecoratedPot", RareStates.OfPot.class),
             Map.entry("org.bukkit.block.Beacon", RareStates.OfBeacon.class),
             Map.entry("org.bukkit.block.Furnace", RareStates.OfFurnace.class),
+            Map.entry("org.bukkit.block.CreakingHeart", HeartTraits.class),
             Map.entry("org.bukkit.block.BrewingStand", RareStates.OfStand.class),
             Map.entry("org.bukkit.block.Campfire", RareStates.OfCampfire.class),
             Map.entry("org.bukkit.block.Jukebox", RareStates.OfJukebox.class),
