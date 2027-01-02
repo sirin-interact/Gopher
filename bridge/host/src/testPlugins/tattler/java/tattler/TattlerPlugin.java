@@ -37,6 +37,8 @@ import org.bukkit.potion.PotionEffectType;
 /** Says all that single events have to say, refuses some on demand, and calls the setters of others. */
 public final class TattlerPlugin extends JavaPlugin implements Listener {
     private static final List<String> EVENTS = List.of(
+            "org.bukkit.event.player.PlayerKickEvent",
+            "org.bukkit.event.player.PlayerQuitEvent",
             "com.destroystokyo.paper.event.entity.EnderDragonFireballHitEvent",
             "com.destroystokyo.paper.event.entity.EnderDragonFlameEvent",
             "com.destroystokyo.paper.event.entity.EnderDragonShootFireballEvent",

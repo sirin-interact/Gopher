@@ -40,6 +40,7 @@ func TestTattler(t *testing.T) {
 				x.rises()
 				x.rules()
 			}
+			x.losesSomebody()
 			if strings.Contains(x.output(), "wrong thread") || strings.Contains(x.output(), "Could not pass event") {
 				t.Error("an event did not work")
 			}
