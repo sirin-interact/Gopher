@@ -215,18 +215,19 @@ func (l *level) trodden(e being) bool {
 const sole = 0.2 // how far below the feet the block is that carries somebody
 
 // shove moves an entity against its will, as far as blocks let it. It keeps its own speed.
-func (l *level) shove(e being, way geom.Vec3) {
+func (l *level) shove(e being, way geom.Vec3) (c entity.Contact, moved bool) {
 	if e.Body.Size == (entity.Size{}) || l.b.env.Beings.Dislodge(e) {
-		return
+		return c, false
 	}
 	was, traits := e.Body, stiff
 	traits.By = e
-	if _, ok := l.space.MoveBy(&e.Body, way, &traits); !ok {
-		return
+	if c, moved = l.space.MoveBy(&e.Body, way, &traits); !moved {
+		return c, false
 	}
 	e.Body.Vel, e.Body.OnGround = was.Vel, was.OnGround
 	e.Next.Pos = e.Body.Pos
 	l.Ents.Moved(e)
+	return c, true
 }
 
 func (l *level) setSpeed(e being, v geom.Vec3) { e.Body.Vel, e.Next.Vel = v, v }
