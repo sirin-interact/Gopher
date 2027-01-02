@@ -20,6 +20,7 @@ type Options struct {
 	Properties [][2]string // -D, in order
 	Arguments  []string    // options of the command line, as management beans show them
 	MaxHeap    int64
+	Processors int // what the program is told, 0 for what there is
 	Stdout     io.Writer
 	Stderr     io.Writer
 	Stress     bool              // collect all the time

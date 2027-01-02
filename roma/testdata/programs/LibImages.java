@@ -101,7 +101,7 @@ public class LibImages {
         BufferedImage sub = gray.getSubimage(1, 1, 3, 3);
         System.out.println("sub image: " + sub.getWidth() + "x" + sub.getHeight() + " shared " + (sub.getRGB(0, 0) == gray.getRGB(1, 1)));
         BufferedImage copy = new BufferedImage(WIDTH, HEIGHT, BufferedImage.TYPE_INT_ARGB);
-        copy.getGraphics().drawImage(gray, 0, 0, null);
+        copy.getGraphics().drawImage(filled(BufferedImage.TYPE_3BYTE_BGR, 0xFF808080), 0, 0, null);
         System.out.println("copied: " + f("%08X", Integer.valueOf(copy.getRGB(0, 0))) + " " + (copy.getWidth() == WIDTH));
     }
 

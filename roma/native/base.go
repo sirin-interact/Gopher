@@ -32,7 +32,7 @@ func registerBase(m *vm.VM) {
 			return uint64(t.NewString("lib" + t.VM.Text(a.Ref(0)) + ".so"))
 		},
 
-		"java/lang/Runtime.availableProcessors()I": func(*vm.Thread, vm.Args) uint64 { return uint64(runtime.GOMAXPROCS(0)) },
+		"java/lang/Runtime.availableProcessors()I": func(t *vm.Thread, _ vm.Args) uint64 { return processors(t) },
 		"java/lang/Runtime.freeMemory()J": func(t *vm.Thread, _ vm.Args) uint64 {
 			s := t.VM.Heap.Stats()
 			return uint64(max(0, s.Committed-s.Used))

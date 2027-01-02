@@ -42,12 +42,10 @@ func registerManagement(m *vm.VM) {
 		"getVersion0()Ljava/lang/String;": func(t *vm.Thread, _ vm.Args) uint64 { return uint64(t.NewString("4.0")) },
 		"initOptionalSupportFields()V": func(t *vm.Thread, _ vm.Args) uint64 {
 			c := t.LoadClass(t.VM.Boot, "sun/management/VMManagementImpl")
-			for _, n := range []string{"currentThreadCpuTimeSupport", "otherThreadCpuTimeSupport"} {
-				if f := c.FindField(n, "Z"); f != nil { // nobody knows how long a goroutine has run
-					t.VM.SetByte(vm.Ref(c.Statics), f.Offset, 0)
-				}
+			if f := c.FindField("otherThreadCpuTimeSupport", "Z"); f != nil { // nobody knows how long the goroutine of another has run
+				t.VM.SetByte(vm.Ref(c.Statics), f.Offset, 0)
 			}
-			for _, n := range []string{"objectMonitorUsageSupport", "synchronizerUsageSupport"} { // dumps have no locks, but come
+			for _, n := range []string{"currentThreadCpuTimeSupport", "objectMonitorUsageSupport", "synchronizerUsageSupport"} { // dumps have no locks, but come
 				if f := c.FindField(n, "Z"); f != nil {
 					t.VM.SetByte(vm.Ref(c.Statics), f.Offset, 1)
 				}
@@ -55,7 +53,7 @@ func registerManagement(m *vm.VM) {
 			return 0
 		},
 		"getVmArguments0()[Ljava/lang/String;": func(t *vm.Thread, _ vm.Args) uint64 { return uint64(newStrings(t, t.VM.Options.Arguments)) },
-		"getAvailableProcessors()I":            func(*vm.Thread, vm.Args) uint64 { return uint64(runtime.GOMAXPROCS(0)) },
+		"getAvailableProcessors()I":            func(t *vm.Thread, _ vm.Args) uint64 { return processors(t) },
 		"getProcessId()I":                      func(*vm.Thread, vm.Args) uint64 { return uint64(os.Getpid()) },
 		"getStartupTime()J":                    func(*vm.Thread, vm.Args) uint64 { return uint64(start.UnixMilli()) },
 		"getUptime0()J":                        func(*vm.Thread, vm.Args) uint64 { return uint64(time.Since(start).Milliseconds()) },
@@ -68,7 +66,7 @@ func registerManagement(m *vm.VM) {
 		"getUnloadedClassCount()J":             zero, "getClassInitializationTime()J": zero, "getClassLoadingTime()J": zero, "getClassVerificationTime()J": zero,
 		"getLoadedClassSize()J": zero, "getUnloadedClassSize()J": zero, "getMethodDataSize()J": zero, "getSafepointCount()J": zero, "getSafepointSyncTime()J": zero,
 		"getTotalApplicationNonStoppedTime()J": zero, "getTotalCompileTime()J": zero, "getTotalSafepointTime()J": zero, "getVerboseClass()Z": zero, "getVerboseGC()Z": zero,
-		"isThreadAllocatedMemoryEnabled()Z": zero, "isThreadContentionMonitoringEnabled()Z": zero, "isThreadCpuTimeEnabled()Z": zero, "endAOTRecording()Z": zero,
+		"isThreadAllocatedMemoryEnabled()Z": zero, "isThreadContentionMonitoringEnabled()Z": zero, "isThreadCpuTimeEnabled()Z": func(*vm.Thread, vm.Args) uint64 { return 1 }, "endAOTRecording()Z": zero,
 	})
 
 	usage := func(t *vm.Thread, used, committed, limit int64) uint64 {
@@ -76,7 +74,7 @@ func registerManagement(m *vm.VM) {
 		if c == nil {
 			return 0
 		}
-		return uint64(t.Construct(c, "(JJJJ)V", vm.Long(-1), 0, uint64(used), 0, uint64(max(used, committed)), 0, vm.Long(limit), 0))
+		return uint64(t.Construct(c, "(JJJJ)V", vm.Long(initial(limit)), 0, uint64(used), 0, uint64(max(used, committed)), 0, vm.Long(limit), 0))
 	}
 	heap := func(t *vm.Thread) (used, committed, limit int64) {
 		s := t.VM.Heap.Stats()
@@ -222,7 +220,7 @@ func registerManagement(m *vm.VM) {
 			return uint64(r)
 		},
 		"findDeadlockedThreads0()[Ljava/lang/Thread;": zero, "findMonitorDeadlockedThreads0()[Ljava/lang/Thread;": zero,
-		"getThreadAllocatedMemory0(J)J": minus, "getTotalThreadAllocatedMemory()J": minus, "getThreadTotalCpuTime0(J)J": minus, "getThreadUserCpuTime0(J)J": minus,
+		"getThreadAllocatedMemory0(J)J": minus, "getTotalThreadAllocatedMemory()J": minus, "getThreadTotalCpuTime0(J)J": cpuTime, "getThreadUserCpuTime0(J)J": cpuTime,
 		"getThreadAllocatedMemory1([J[J)V": zero, "getThreadTotalCpuTime1([J[J)V": zero, "getThreadUserCpuTime1([J[J)V": zero,
 		"resetContentionTimes0(J)V": zero, "resetPeakThreadCount0()V": zero, "setThreadAllocatedMemoryEnabled0(Z)V": zero, "setThreadContentionMonitoringEnabled0(Z)V": zero,
 		"setThreadCpuTimeEnabled0(Z)V": zero,
@@ -428,3 +426,44 @@ func (l *loads) look() [2]float64 {
 
 func (l *loads) host() float64    { return l.look()[0] }
 func (l *loads) process() float64 { return l.look()[1] }
+
+// initial is the size of the heap at the beginning. Memory outside of it has none that is known.
+func initial(limit int64) int64 {
+	if limit < 0 {
+		return -1
+	}
+	return min(limit, 16<<20)
+}
+
+func processors(t *vm.Thread) uint64 {
+	if n := t.VM.Options.Processors; n > 0 {
+		return uint64(n)
+	}
+	return uint64(runtime.GOMAXPROCS(0))
+}
+
+// spent is the time for which each thread has run, as far as somebody has asked.
+var spent = struct {
+	sync.Mutex
+	of map[*vm.Thread]*[3]int64 // the thread of the system at the last question, what that one had run, and the sum
+}{of: map[*vm.Thread]*[3]int64{}}
+
+// cpuTime is how long the current thread has run. A goroutine goes from one thread of the system to another, so only the time between two
+// questions on the same one is known, which is what programs want to measure.
+func cpuTime(t *vm.Thread, _ vm.Args) uint64 {
+	id, now := threadTime()
+	spent.Lock()
+	defer spent.Unlock()
+	s := spent.of[t]
+	if s == nil {
+		if len(spent.of) > 1000 {
+			clear(spent.of)
+		}
+		s = &[3]int64{id, now, now}
+		spent.of[t] = s
+	} else if s[0] == id {
+		s[2] += now - s[1]
+	}
+	s[0], s[1] = id, now
+	return vm.Long(s[2])
+}

@@ -20,7 +20,7 @@ func profile(m *vm.VM, file string) (stop func(), err error) {
 	}
 	after, _ := time.ParseDuration(os.Getenv("ROMA_PROFILE_AFTER") + "s")
 	seen, all := map[string]int{}, 0
-	slow := map[string]int{} // samples in the interpreter by thread
+	slow := map[string]int{}                                         // samples in the interpreter by thread
 	threads, within := map[string]int{}, map[string]map[string]int{} // samples of each thread, and of the methods that were on its stack
 	end, done := make(chan struct{}), make(chan struct{})
 	write := func() {

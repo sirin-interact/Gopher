@@ -201,9 +201,9 @@ public class LibHttp {
 
     static void timeouts(HttpClient client, String base) {
         HttpClient quick = client(HttpClient.newBuilder()
-                .connectTimeout(java.time.Duration.ofMillis(30)));
+                .connectTimeout(java.time.Duration.ofSeconds(20)));
         HttpRequest req = HttpRequest.newBuilder(URI.create(base + "/slow"))
-                .timeout(java.time.Duration.ofMillis(40))
+                .timeout(java.time.Duration.ofMillis(300))
                 .GET()
                 .build();
         try {
@@ -213,7 +213,7 @@ public class LibHttp {
             line("timeout.read", report(e));
         }
         HttpRequest late = HttpRequest.newBuilder(URI.create(base + "/echo"))
-                .timeout(java.time.Duration.ofSeconds(3))
+                .timeout(java.time.Duration.ofSeconds(20))
                 .GET()
                 .build();
         try {

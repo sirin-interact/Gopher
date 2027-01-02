@@ -168,6 +168,10 @@ func Parse(args []string) (*Command, error) {
 			if c.Stack, err = size(a[4:]); err != nil {
 				return nil, fmt.Errorf("invalid thread stack size: %s", a)
 			}
+		case strings.HasPrefix(a, "-XX:ActiveProcessorCount="):
+			if c.Processors, err = strconv.Atoi(a[25:]); err != nil || c.Processors < 1 {
+				return nil, fmt.Errorf("invalid number: %s", a)
+			}
 		case strings.HasPrefix(a, "-XX:MaxDirectMemorySize="):
 			n, err := size(a[24:])
 			if err != nil {
