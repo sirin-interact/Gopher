@@ -291,6 +291,65 @@ func TestPalettesHaveTheExactWidth(t *testing.T) {
 	}
 }
 
+// TestPackerAgainstSlow has sections in every form that they have in memory: long stretches and blocks thrown by dice, palettes with entries that no block has any more and in another order than on the
+// disk. What it writes is compared with a plain walk over all cells.
+func TestPackerAgainstSlow(t *testing.T) {
+	rng := rand.New(rand.NewPCG(11, 3))
+	p := packers.Get().(*packer)
+	defer packers.Put(p)
+	for round := range 3000 {
+		bits := []int{2, 4, 8, 16}[round%4]
+		n := []int{world.Volume, 64}[rng.IntN(2)]
+		kinds := 1 + rng.IntN(min(1<<bits, []int{3, 16, 40, 256, 5000}[rng.IntN(5)]))
+		stored := world.Packed{Bits: uint8(bits), Words: make([]uint64, n*bits/64)}
+		if bits < 16 {
+			for _, v := range rng.Perm(1 << 15)[:kinds] {
+				stored.Palette = append(stored.Palette, uint16(v))
+			}
+		}
+		used := 1 + rng.IntN(kinds)
+		long := []int{1, 5, 100, 2000}[rng.IntN(4)]
+		for i, v, left := 0, 0, 0; i < n; i++ {
+			if left == 0 {
+				v, left = rng.IntN(used), 1+rng.IntN(long)
+			}
+			left--
+			stored.Words[i*bits/64] |= uint64(v) << (i * bits % 64)
+		}
+		cells := make([]uint16, n)
+		stored.Unpack(cells)
+		var palette []uint16
+		for _, v := range cells {
+			if !slices.Contains(palette, v) {
+				palette = append(palette, v)
+			}
+		}
+		atLeast := 1 + rng.IntN(4)
+		want := []byte{}
+		if width := bitsFor(len(palette), atLeast); width > 0 {
+			words := make([]int64, wordsFor(n, width))
+			for i, v := range cells {
+				words[i/(64/width)] |= int64(slices.Index(palette, v)) << (i % (64 / width) * width)
+			}
+			want = appendEntry(want, "data", words)
+		}
+		p.open(stored)
+		got := p.appendData([]byte{}, n, atLeast)
+		for i, v := range palette {
+			if i >= len(p.palette) || p.value(i) != v {
+				t.Fatalf("round %d: another palette than %v", round, palette)
+			}
+		}
+		if len(p.palette) != len(palette) || !bytes.Equal(got, want) {
+			t.Fatalf("round %d: %d kinds in %d bits are written in another way", round, len(palette), bits)
+		}
+		p.close()
+		if slices.ContainsFunc(p.index[:], func(v uint16) bool { return v != 0 }) {
+			t.Fatalf("round %d: the packer remembers something", round)
+		}
+	}
+}
+
 func TestStatesAreSpelledLikeVanilla(t *testing.T) {
 	log := registry.State(1) // axis x, the default is y
 	for _, c := range []struct {
