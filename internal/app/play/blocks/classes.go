@@ -225,7 +225,7 @@ var classes = map[string]behavior{
 	// Ice, snow, fire and fluids.
 	"BrittleIceBlock":   {stepOn: steppedBrittle, tick: tickBrittle},
 	"IceBlock":          {random: randomIce, dug: dugIce},
-	"FrostedIceBlock":   {placed: placedFrost, update: updateFrost, tick: tickFrost, traits: frosted},
+	"FrostedIceBlock":   {placed: placedFrost, update: updateFrost, tick: tickFrost},
 	"SnowLayerBlock":    {place: placeSnow, merges: mergeSnow, stands: snowLies, random: randomSnow, traits: snowLayer},
 	"FireBlock":         with(flame, func(b *behavior) { b.tick, b.tickRead = tickFire, checkFire }),
 	"SoulFireBlock":     with(flame, func(b *behavior) { b.stands, b.shape = soulFireBurns, nil }),

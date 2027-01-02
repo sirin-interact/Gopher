@@ -858,7 +858,7 @@ func dugIce(l *level, p pos, s state, broken *Broken, by Player) {
 	if l.hot(p) || by != nil && by.Creative() || l.b.gentle(broken.Tool, "minecraft:prevents_ice_melting") {
 		return
 	}
-	if under := l.get(block.Next(p, geom.Down)); l.b.table.Any(under, registry.Solid|registry.Liquid) {
+	if under := l.get(block.Next(p, geom.Down)); l.b.table.In(under, l.b.tags.HoldsMelt) || l.b.table.Any(under, registry.Liquid) {
 		l.set(p, l.b.known.water, notify)
 	}
 }

@@ -59,7 +59,7 @@ func sleeping() villagerPart {
 
 func learnBedding(s *Entities) {
 	s.customs.bed = anyBed
-	if _, ok := s.data.TagsOf(blocks)[folksBed]; ok {
+	if s.data.Knows(blocks, folksBed) {
 		s.customs.bed = folksBed
 	}
 }
