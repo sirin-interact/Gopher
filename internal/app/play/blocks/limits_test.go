@@ -32,6 +32,44 @@ func (b *builder) told() (list []string) {
 	return list
 }
 
+// Measured in all versions: a lighter is used up at the top of the world until players are told that nothing burns there.
+func TestLightersAboveTheWorld(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s := sceneOf(t, d, "minecraft:overworld")
+		p, top, bottom := s.player(), s.l.Dim.MinY+s.l.Dim.Height()-1, s.l.Dim.MinY
+		try := func(y int32, side geom.Face, block, item string) (left, worn int32) {
+			p.stand(0.5, float64(y), 1.5, 0, 0)
+			s.raw(p3(0, y, 0), block)
+			p.hold(item, 1)
+			s.worn = 0
+			p.click(p3(0, y, 0), side)
+			return p.hands[0].Count, s.worn
+		}
+		used := int32(0)
+		if d.Version.Protocol < 779 {
+			used = 1
+		}
+		for _, block := range []string{"stone", "netherrack", "oak_planks"} {
+			if left, _ := try(top, geom.Up, block, "fire_charge"); left != 1-used {
+				t.Errorf("%d fire charges left at the top of %s", left, block)
+			}
+			if left, worn := try(top, geom.Up, block, "flint_and_steel"); left != 1 || worn != used {
+				t.Errorf("%d flint and steel, worn by %d, left at the top of %s", left, worn, block)
+			}
+			if left, _ := try(bottom, geom.Down, block, "fire_charge"); left != 1 {
+				t.Errorf("the fire charge is gone at the bottom of %s", block)
+			}
+		}
+		if left, _ := try(top, geom.North, "stone", "fire_charge"); left != 1 {
+			t.Error("the fire charge is gone beside a stone that does not burn")
+		}
+		p.barred = true
+		if left, _ := try(top, geom.Up, "stone", "fire_charge"); left != 1 {
+			t.Error("the fire charge is gone where the player may change nothing")
+		}
+	})
+}
+
 // Measured with 91 items and blocks at the upper end of the world and 62 at the lower one.
 func TestPlayersAreToldWhereTheWorldEnds(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {

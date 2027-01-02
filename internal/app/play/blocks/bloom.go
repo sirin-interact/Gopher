@@ -279,6 +279,8 @@ func (l *level) sproutBeside(p pos, s, sprout state, by Player) bool {
 	return false
 }
 
+const halvesAsked = 779 // first protocol in which the lower half of a small dripleaf alone takes no bone meal
+
 // feedSmallDripleaf makes a big dripleaf of a small one.
 func feedSmallDripleaf(l *level, p pos, s state, by Player) bool {
 	t := l.b.table
@@ -287,6 +289,9 @@ func feedSmallDripleaf(l *level, p pos, s state, by Player) bool {
 		if s = l.get(p); !l.kind(s).is(tall) {
 			return false
 		}
+	}
+	if l.b.data.Version.Protocol >= halvesAsked && !l.kind(l.get(block.Next(p, geom.Up))).is(tall) {
+		return false
 	}
 	leaf, ok := t.Find("minecraft:big_dripleaf")
 	stem, both := t.Find("minecraft:big_dripleaf_stem")
@@ -312,17 +317,20 @@ func feedSmallDripleaf(l *level, p pos, s state, by Player) bool {
 	return l.fertilized(p, s, by, changes...)
 }
 
-// feedMangrove lets a propagule hang below the leaves.
+// feedMangrove lets a propagule hang below the leaves. At the bottom of the world it is lost in all versions.
 func feedMangrove(l *level, p pos, s state, by Player) bool {
 	at := block.Next(p, geom.Down)
 	young, ok := l.b.table.Find("minecraft:mangrove_propagule")
-	return ok && l.air(at) && l.inside(at) && l.fertilized(p, s, by, Change{at, l.b.table.With(l.b.table.Put(young, block.Hanging, true), block.Age, 0)})
+	return ok && l.air(at) && l.fertilized(p, s, by, Change{at, l.b.table.With(l.b.table.Put(young, block.Hanging, true), block.Age, 0)})
 }
 
 // feedLichen lets lichen cover one more side of its place, or a wall beside it.
 func feedLichen(l *level, p pos, s state, by Player) bool {
 	t := l.b.table
 	first := l.b.rand.IntN(6)
+	if s == t.Default(t.Block(s)) { // commands can set it without any side
+		return false
+	}
 	for i := range 6 {
 		side := face((first + i) % 6)
 		if !t.Is(s, block.SideProperty(side)) && l.clings(p, side) {

@@ -825,6 +825,7 @@ func (tools) Washed(s item.Stack) (item.Stack, bool) { return s, false }
 
 // builder is a player who stands where the test puts it.
 type builder struct {
+	barred    bool // from changing any block
 	faced     float32
 	level     *tick.Level
 	scene     *scene
@@ -862,7 +863,7 @@ func (b *builder) Sneaking() bool           { return b.sneaking }
 func (*builder) Reach() float64             { return 4.5 }
 func (b *builder) Faced() float32           { return b.faced }
 func (b *builder) Builds(pos, state) bool   { return b.fits == nil }
-func (*builder) Allowed(pos, state) bool    { return true }
+func (b *builder) Allowed(pos, state) bool  { return !b.barred }
 func (b *builder) Fits(_ bool, p pos) bool  { return b.fits == nil || b.fits(p) }
 func (b *builder) Digs(p pos) bool          { return b.fits == nil || b.fits(p) }
 func (b *builder) Creative() bool           { return b.creative }
