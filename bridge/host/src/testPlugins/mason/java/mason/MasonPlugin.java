@@ -6,11 +6,13 @@ import io.papermc.paper.event.server.ServerResourcesReloadedEvent;
 import java.io.File;
 import java.io.IOException;
 import java.util.Random;
+import java.util.concurrent.CompletableFuture;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.block.Block;
 import org.bukkit.block.structure.Mirror;
 import org.bukkit.block.structure.StructureRotation;
 import org.bukkit.command.Command;
@@ -18,7 +20,10 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockPhysicsEvent;
+import org.bukkit.event.block.BlockRedstoneEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.StonecuttingRecipe;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -28,7 +33,13 @@ import org.bukkit.structure.StructureManager;
 /** Works with structures, datapacks and spectators. */
 public final class MasonPlugin extends JavaPlugin implements Listener {
     private static final Random DICE = new Random(3);
+    private static final int SIDE = 8;
+    private static final int FAR = 32;
+    private static final int LATER = 60;
+    private static final Material[] STOCK = {Material.STONE, Material.AIR, Material.DIRT, Material.GLASS, Material.SAND, Material.GRAVEL, Material.OAK_FENCE,
+        Material.COBBLESTONE_WALL, Material.REDSTONE_LAMP, Material.REDSTONE_BLOCK, Material.TORCH, Material.OAK_STAIRS, Material.IRON_BARS, Material.OBSERVER};
     private boolean refuses;
+    private Block site;
 
     @Override
     public void onEnable() {
@@ -104,7 +115,60 @@ public final class MasonPlugin extends JavaPlugin implements Listener {
                 say("watches " + (player.getSpectatorTarget() == null ? null : player.getSpectatorTarget().getType()));
             }
             case "refuse" -> say("refuses " + (refuses = !refuses));
+            case "await" -> site = corner(words, 1).getBlock(); // x y z
+            case "mix" -> mix(corner(words, 1).getBlock()); // x y z
             default -> say("unknown");
+        }
+    }
+
+    /** Builds the same at random in two places, and in the second one while somebody listens, for whom each change goes on its own. */
+    private void mix(Block corner) {
+        Listener ears = new Listener() {
+            @EventHandler
+            public void on(BlockPhysicsEvent event) {}
+        };
+        Block other = corner.getRelative(FAR, 0, 0);
+        int lost = build(corner);
+        getServer().getPluginManager().registerEvents(ears, this);
+        lost += build(other);
+        HandlerList.unregisterAll(ears);
+        int missed = lost;
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            int unlike = 0;
+            for (int i = 0; i < SIDE * SIDE * SIDE * 3; i++) {
+                int x = i % SIDE;
+                int z = i / SIDE % SIDE;
+                int y = i / SIDE / SIDE - 2 * SIDE;
+                if (!corner.getRelative(x, y, z).getBlockData().equals(other.getRelative(x, y, z).getBlockData())) {
+                    unlike++;
+                }
+            }
+            say("mixed, " + missed + " lost, " + unlike + " unlike");
+        }, LATER);
+    }
+
+    /** Answers how often somebody has not found a new block in the line after it. */
+    private static int build(Block corner) {
+        Random dice = new Random(4);
+        int lost = 0;
+        for (int i = 0; i < 4096; i++) {
+            Block block = corner.getRelative(dice.nextInt(SIDE), dice.nextInt(SIDE), dice.nextInt(SIDE));
+            Material kind = STOCK[dice.nextInt(dice.nextBoolean() ? 4 : STOCK.length)];
+            block.setType(kind, dice.nextInt(8) != 0);
+            if (block.getType() != kind || i % 8 == 0 && CompletableFuture.supplyAsync(block::getType).join() != kind) {
+                lost++;
+            }
+        }
+        return lost;
+    }
+
+    /** In the middle of a chain of updates, which goes on around the stone afterwards. */
+    @EventHandler
+    public void onCurrent(BlockRedstoneEvent event) {
+        if (site != null) {
+            site.setType(Material.STONE);
+            site.getRelative(-1, 0, 0).setType(Material.OAK_FENCE);
+            site = null;
         }
     }
 

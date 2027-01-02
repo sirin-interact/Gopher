@@ -90,6 +90,7 @@ public final class Layout {
     public static final int PREWAKE = 0x7;
     public static final int HELLO = 0x8;
     public static final int MORE = 0x1;
+    public static final int UNSETTLED = 0x2;
     public static final int HEADER = 0x10;
 
     private Layout() {}

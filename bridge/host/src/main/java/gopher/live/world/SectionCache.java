@@ -6,6 +6,8 @@ import gopher.link.SharedSection;
 import gopher.link.SharedWorlds;
 import gopher.live.Live;
 import gopher.live.world.state.BlockStates;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -24,7 +26,7 @@ final class SectionCache {
     private static final int COPIES_FOR_CHANGES = 1024;
     /** So many reads in the memory of the core take as much longer than those of a copy as it takes to make one. */
     private static final int LOOKS_BEFORE_COPY = 256;
-    /** So many looks at neighbours within a tick, which are seven for each change, take as long as it takes the core to send a whole section. */
+    /** So many looks within a tick, which are seven for each change, take as long as it takes the core to send a whole section. */
     private static final int LOOKS_BEFORE_FETCH = 64;
     /** While changes wait in other sections it already pays after the first change of a section, because all of them have to go to the core before each one that does not wait. */
     private static final int LOOKS_OF_ONE = 7;
@@ -40,6 +42,76 @@ final class SectionCache {
     private static volatile boolean behind;
     /** Set for the one op that may overtake the waiting changes. */
     private static boolean overtaking;
+
+    /**
+     * Blocks of a section that the core may not have yet. The server thread adds to them while others look in here, who find the state of each
+     * block that they find at all.
+     */
+    private static final class Change {
+        private static final VarHandle WORDS = MethodHandles.arrayElementVarHandle(long[].class);
+        private static final VarHandle SIZE;
+
+        static {
+            try {
+                SIZE = MethodHandles.lookup().findVarHandle(Change.class, "size", int.class);
+            } catch (ReflectiveOperationException e) {
+                throw new ExceptionInInitializerError(e);
+            }
+        }
+
+        private final long[] cells = new long[Sections.VOLUME / Long.SIZE];
+        /** Those of the whole section. */
+        private final char[] states;
+        /** Goes up with each block, also when it is one of these already. */
+        private int size;
+        /** An earlier one that still is on its way, when this one has been made meanwhile. */
+        private Change under;
+
+        Change(char[] states) {
+            this.states = states;
+        }
+
+        void put(int index, int state) {
+            states[index] = (char) state;
+            WORDS.setRelease(cells, index >> 6, cells[index >> 6] | 1L << index);
+            SIZE.setRelease(this, size + 1);
+        }
+
+        int size() {
+            return (int) SIZE.getAcquire(this);
+        }
+
+        int get(int index) {
+            if (((long) WORDS.getAcquire(cells, index >> 6) >> index & 1) != 0) {
+                return states[index];
+            }
+            return under == null ? SharedSection.UNKNOWN : under.get(index);
+        }
+
+        int count() {
+            int count = 0;
+            for (long word : cells) {
+                count += Long.bitCount(word);
+            }
+            return count;
+        }
+
+        /** Puts these blocks into a copy of the section, which may be one for all. */
+        char[] over(char[] copy) {
+            char[] all = under == null ? copy : under.over(copy);
+            if (all.length == 1) {
+                all = new char[Sections.VOLUME];
+                Arrays.fill(all, copy[0]);
+            }
+            for (int word = 0; word < cells.length; word++) {
+                for (long left = (long) WORDS.getAcquire(cells, word); left != 0; left &= left - 1) {
+                    int index = word << 6 | Long.numberOfTrailingZeros(left);
+                    all[index] = states[index];
+                }
+            }
+            return all;
+        }
+    }
 
     private static final class Section {
         private final int world;
@@ -57,10 +129,10 @@ final class SectionCache {
         private char[] states;
         private char single;
         private int lastChanged;
-        /** The blocks whose change waits here, or null. */
-        private volatile long[] waiting;
-        /** Those that are on their way to the core, or null. They leave this field after the core has them, so that other threads find them in one place or the other. */
-        private volatile long[] leaving;
+        /** What waits here, or null. */
+        private volatile Change waiting;
+        /** What is on its way to the core, or null. It leaves this field after the core has it, so that other threads find it in one place or the other. */
+        private volatile Change leaving;
 
         Section(int world, int x, int y, int z) {
             this.world = world;
@@ -82,12 +154,22 @@ final class SectionCache {
             return states == null ? single : states[index];
         }
 
-        void set(int index, int state) {
+        char[] all() {
             if (states == null) {
                 states = new char[Sections.VOLUME];
                 Arrays.fill(states, single);
             }
-            states[index] = (char) state;
+            return states;
+        }
+
+        /** From now on the copy is not right any more until all of it has arrived. */
+        Change leave() {
+            Change change = waiting;
+            change.under = leaving;
+            leaving = change;
+            waiting = null;
+            fetched = false;
+            return change;
         }
     }
 
@@ -96,6 +178,8 @@ final class SectionCache {
     private final int places;
     private final List<Section> changed = new ArrayList<>();
     private Section latest;
+    /** How many of them run inside each other. */
+    private int flushes;
 
     private SectionCache() {
         boolean writes = Live.onServerThread();
@@ -153,7 +237,7 @@ final class SectionCache {
         if (section == null) {
             return 0;
         }
-        return section.waiting != null ? WAITS : section.fetched ? 2 : 1;
+        return section.waiting != null || section.leaving != null ? WAITS : section.fetched ? 2 : 1;
     }
 
     private static int revision(Section section) {
@@ -195,27 +279,62 @@ final class SectionCache {
      * thread that it is there has to find it. Everybody else may get the old one or the new one.
      */
     private int unsent(int world, int x, int y, int z) {
-        Section section = sections[slot(world, x >> 4, y >> 4, z >> 4)];
-        if (section == null || !section.is(world, x >> 4, y >> 4, z >> 4)) {
-            section = sections[second(world, x >> 4, y >> 4, z >> 4)];
-            if (section == null || !section.is(world, x >> 4, y >> 4, z >> 4)) {
-                return SharedSection.UNKNOWN;
-            }
+        Section section = known(world, x >> 4, y >> 4, z >> 4);
+        if (section == null) {
+            return SharedSection.UNKNOWN;
         }
         int index = Sections.index(x, y, z);
-        return has(section.waiting, index) || has(section.leaving, index) ? section.get(index) : SharedSection.UNKNOWN;
+        Change waiting = section.waiting;
+        int state = waiting == null ? SharedSection.UNKNOWN : waiting.get(index);
+        if (state != SharedSection.UNKNOWN) {
+            return state;
+        }
+        Change leaving = section.leaving;
+        return leaving == null ? SharedSection.UNKNOWN : leaving.get(index);
     }
 
-    private static boolean has(long[] cells, int index) {
-        return cells != null && (cells[index >> 6] >> index & 1) != 0;
+    /** A section that this one has, or null. Other threads may ask, too. */
+    private Section known(int world, int x, int y, int z) {
+        Section one = sections[slot(world, x, y, z)];
+        if (one != null && one.is(world, x, y, z)) {
+            return one;
+        }
+        Section other = sections[second(world, x, y, z)];
+        return other != null && other.is(world, x, y, z) ? other : null;
+    }
+
+    /** How often a section has changed since the core has heard of it. Any thread may ask. */
+    static int changesOf(int world, int x, int y, int z) {
+        Section section = behind ? writing.known(world, x, y, z) : null;
+        if (section == null) {
+            return 0;
+        }
+        Change waiting = section.waiting;
+        Change change = waiting == null ? section.leaving : waiting;
+        return change == null ? 0 : change.size();
+    }
+
+    /** For other threads: a copy of a section with what the core may not know yet. Each change is there before the copy is made or in the copy. */
+    static char[] complete(int world, int x, int y, int z, Supplier<char[]> copy) {
+        Section section = behind ? writing.known(world, x, y, z) : null;
+        if (section == null) {
+            return copy.get();
+        }
+        Change waiting = section.waiting;
+        Change leaving = section.leaving;
+        char[] states = copy.get();
+        if (leaving != null) {
+            states = leaving.over(states);
+        }
+        return waiting == null ? states : waiting.over(states);
     }
 
     /** Whether a change with physics does nothing but change the block, so that it may go the way of those without. */
     boolean isUnnoticed(WorldInfo world, int x, int y, int z, int state) {
-        if (this != writing || !Notices.areAll() || Reactions.isWaiting() || Notices.acts(state)) {
+        if (this != writing || !Notices.areAll() || Reactions.isWaiting() || Live.region().isUnsettled() || Notices.acts(state)) {
             return false;
         }
-        int old = seen(world, x, y, z);
+        int old = seen(world, x, y, z, LOOKS_OF_ONE);
         if (old == SharedSection.UNKNOWN || Notices.acts(old)) {
             return false;
         }
@@ -225,20 +344,23 @@ final class SectionCache {
         int column = x & 15;
         int row = z & 15;
         int layer = y & 15;
-        return ignores(near != null && column > 0 ? near.get(index - 1) : seen(world, x - 1, y, z))
-                && ignores(near != null && column < 15 ? near.get(index + 1) : seen(world, x + 1, y, z))
-                && ignores(near != null && row > 0 ? near.get(index - 16) : seen(world, x, y, z - 1))
-                && ignores(near != null && row < 15 ? near.get(index + 16) : seen(world, x, y, z + 1))
-                && ignores(near != null && layer > 0 ? near.get(index - 256) : seen(world, x, y - 1, z))
-                && ignores(near != null && layer < 15 ? near.get(index + 256) : seen(world, x, y + 1, z));
+        return ignores(near != null && column > 0 ? near.get(index - 1) : seen(world, x - 1, y, z, 1))
+                && ignores(near != null && column < 15 ? near.get(index + 1) : seen(world, x + 1, y, z, 1))
+                && ignores(near != null && row > 0 ? near.get(index - 16) : seen(world, x, y, z - 1, 1))
+                && ignores(near != null && row < 15 ? near.get(index + 16) : seen(world, x, y, z + 1, 1))
+                && ignores(near != null && layer > 0 ? near.get(index - 256) : seen(world, x, y - 1, z, 1))
+                && ignores(near != null && layer < 15 ? near.get(index + 256) : seen(world, x, y + 1, z, 1));
     }
 
     private static boolean ignores(int state) {
         return state != SharedSection.UNKNOWN && !Notices.answers(state);
     }
 
-    /** A block as it is now, or {@link SharedSection#UNKNOWN} when it does not pay to find out or its chunk is not loaded, which a look at a neighbour may not change. */
-    private int seen(WorldInfo world, int x, int y, int z) {
+    /**
+     * A block as it is now, or {@link SharedSection#UNKNOWN} when it does not pay to find out or its chunk is not loaded, which a look at a neighbour may not change.
+     * The block itself counts for all looks of its change, because nobody looks at its neighbours without it.
+     */
+    private int seen(WorldInfo world, int x, int y, int z, int looks) {
         if (y < world.minY() || y >= world.maxY()) {
             return 0; // air, as for the core
         }
@@ -259,7 +381,8 @@ final class SectionCache {
             section.lastSeen = tick;
             section.looks = 0;
         }
-        if (++section.looks <= (changed.isEmpty() ? LOOKS_BEFORE_FETCH : LOOKS_OF_ONE) || !overtaking(() -> LoadedChunks.has(section.world, section.x, section.z))) {
+        section.looks += looks;
+        if (section.looks <= (changed.isEmpty() ? LOOKS_BEFORE_FETCH : LOOKS_OF_ONE) || !overtaking(() -> LoadedChunks.has(section.world, section.x, section.z))) {
             return SharedSection.UNKNOWN;
         }
         fetch(section);
@@ -322,12 +445,11 @@ final class SectionCache {
             return false;
         }
         if (section.waiting == null) {
-            section.waiting = new long[Sections.VOLUME / Long.SIZE];
+            section.waiting = new Change(section.all());
             changed.add(section);
             behind = true;
         }
-        section.waiting[index >> 6] |= 1L << index;
-        section.set(index, state);
+        section.waiting.put(index, state);
         return true;
     }
 
@@ -361,82 +483,95 @@ final class SectionCache {
         }
     }
 
+    /** What the core refuses is lost, and nobody hears of it but the log, because it belongs to an earlier change and not to what comes next. */
     private void flush() {
-        while (!changed.isEmpty()) {
-            int world = changed.getFirst().world;
-            List<Section> sections = new ArrayList<>();
-            for (var all = changed.iterator(); all.hasNext() && sections.size() < SECTIONS_AT_ONCE; ) {
-                Section section = all.next();
-                if (section.world == world) {
-                    sections.add(section);
-                    all.remove();
-                }
-            }
-            send(world, sections);
-        }
-        behind = false;
-    }
-
-    private static void send(int world, List<Section> all) {
-        List<Section> sections = new ArrayList<>(all.size());
-        List<Cells> edits = new ArrayList<>(all.size());
-        for (Section section : all) {
-            int count = 0;
-            for (long word : section.waiting) {
-                count += Long.bitCount(word);
-            }
-            if (count <= FEW) {
-                sendOneByOne(section, count);
-                continue;
-            }
-            char[] states = section.states == null ? new char[] {section.single} : section.states;
-            edits.add(CellSet.cells(section.x, section.y, section.z, section.waiting, states));
-            sections.add(section);
-            leaves(section);
-        }
-        if (sections.isEmpty()) {
-            return;
-        }
-        int[] revisions;
+        flushes++;
         try {
-            revisions = overtaking(() -> Live.core().blockEdit(world, edits));
-        } finally {
-            sections.forEach(section -> section.leaving = null);
-        }
-        for (int i = 0; i < revisions.length; i++) {
-            arrived(sections.get(i), revisions[i], 1);
-        }
-    }
-
-    private static void sendOneByOne(Section section, int count) {
-        leaves(section);
-        int revision = section.revision;
-        try {
-            for (int word = 0; word < section.leaving.length; word++) {
-                for (long left = section.leaving[word]; left != 0; left &= left - 1) {
-                    int index = word << 6 | Long.numberOfTrailingZeros(left);
-                    int x = section.x << 4 | index & 15;
-                    int y = section.y << 4 | index >> 8;
-                    int z = section.z << 4 | index >> 4 & 15;
-                    revision = overtaking(() -> Live.core().blockSet(section.world, x, y, z, section.get(index), false));
+            while (!changed.isEmpty()) {
+                int world = changed.getFirst().world;
+                List<Section> sections = new ArrayList<>();
+                for (var all = changed.iterator(); all.hasNext() && sections.size() < SECTIONS_AT_ONCE; ) {
+                    Section section = all.next();
+                    if (section.world == world) {
+                        sections.add(section);
+                        all.remove();
+                    }
                 }
+                send(world, sections);
             }
         } finally {
-            section.leaving = null;
+            if (--flushes == 0) {
+                behind = !changed.isEmpty();
+            }
         }
-        arrived(section, revision, count);
     }
 
-    private static void leaves(Section section) {
-        section.leaving = section.waiting;
-        section.waiting = null;
-        section.fetched = false;
+    /** All of it leaves before the first op, in the middle of which plugins may look around and change the same sections. */
+    private static void send(int world, List<Section> sections) {
+        List<Change> changes = sections.stream().map(Section::leave).toList();
+        try {
+            List<Integer> many = new ArrayList<>();
+            List<Cells> edits = new ArrayList<>();
+            for (int i = 0; i < sections.size(); i++) {
+                Section section = sections.get(i);
+                Change change = changes.get(i);
+                int count = change.count();
+                if (count <= FEW) {
+                    sendOneByOne(section, change, count);
+                    section.leaving = change.under;
+                } else {
+                    many.add(i);
+                    edits.add(CellSet.cells(section.x, section.y, section.z, change.cells, change.states));
+                }
+            }
+            if (!many.isEmpty()) {
+                sendAtOnce(world, edits, many.stream().map(sections::get).toList(), many.stream().map(changes::get).toList());
+            }
+        } finally {
+            for (int i = 0; i < changes.size(); i++) {
+                if (sections.get(i).leaving == changes.get(i)) {
+                    sections.get(i).leaving = changes.get(i).under;
+                }
+            }
+        }
     }
 
-    /** The copy still is right when nothing but these changes has happened to the section. */
-    private static void arrived(Section section, int revision, int changes) {
-        if (section.waiting == null && !section.fetched) {
-            section.fetched = revision == section.revision + changes;
+    private static void sendAtOnce(int world, List<Cells> edits, List<Section> sections, List<Change> changes) {
+        int[] before = sections.stream().mapToInt(section -> section.revision).toArray();
+        try {
+            int[] revisions = overtaking(() -> Live.core().blockEdit(world, edits));
+            for (int i = 0; i < revisions.length; i++) {
+                arrived(sections.get(i), changes.get(i), revisions[i] == before[i] + 1, revisions[i]);
+            }
+        } catch (RuntimeException e) {
+            Edits.lost(e);
+        }
+    }
+
+    private static void sendOneByOne(Section section, Change change, int count) {
+        int before = section.revision;
+        int revision = before;
+        for (int word = 0; word < change.cells.length; word++) {
+            for (long left = change.cells[word]; left != 0; left &= left - 1) {
+                int index = word << 6 | Long.numberOfTrailingZeros(left);
+                int x = section.x << 4 | index & 15;
+                int y = section.y << 4 | index >> 8;
+                int z = section.z << 4 | index >> 4 & 15;
+                try {
+                    revision = overtaking(() -> Live.core().blockSet(section.world, x, y, z, change.states[index], false));
+                } catch (RuntimeException e) {
+                    Edits.lost(e);
+                    return;
+                }
+            }
+        }
+        arrived(section, change, revision == before + count, revision);
+    }
+
+    /** The copy still is right when nothing but these changes has happened to the section, and nobody has made another copy meanwhile. */
+    private static void arrived(Section section, Change change, boolean alone, int revision) {
+        if (section.waiting == null && !section.fetched && section.states == change.states) {
+            section.fetched = alone;
             section.revision = revision;
         }
     }
@@ -463,7 +598,7 @@ final class SectionCache {
         section.lastChanged = lastChanged;
         // Plugins that were asked meanwhile may have made a newer copy, which does not have what came after them.
         if (known && section.revision == before && revision == before + 1) {
-            section.set(Sections.index(x, y, z), state);
+            section.all()[Sections.index(x, y, z)] = (char) state;
             section.revision = revision;
         }
     }

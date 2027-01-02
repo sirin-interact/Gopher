@@ -13,10 +13,11 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-// hearer writes down what there is to hear and every new current.
+// hearer writes down what there is to hear and every new current, at which it may build something once.
 type hearer struct {
 	Quiet
 	heard []string
+	build func()
 }
 
 func (*hearer) Wants() Frequent { return Noises | Currents }
@@ -26,6 +27,10 @@ func (h *hearer) Noising(_ *tick.Level, what registry.ID, at geom.Vec3, _ *entit
 }
 func (h *hearer) Powering(at Place, was int, now *int) {
 	h.heard = append(h.heard, fmt.Sprint("current ", at.Pos, was, *now))
+	if build := h.build; build != nil {
+		h.build = nil
+		build()
+	}
 }
 
 // twoWays are two scenes that are changed alike, one of them with physics and the other one without as soon as the table says that nobody notices.
@@ -52,16 +57,22 @@ func inTwoWays(t *testing.T, d *registry.Data) *twoWays {
 
 // unnoticed is the rule that the plugin host goes by.
 func (w *twoWays) unnoticed(p pos, now state) bool {
-	if (w.table[w.fast.l.get(p)]|w.table[now])&Acts != 0 {
+	if w.fast.b.Unsettled() || (w.table[w.fast.l.get(p)]|w.table[now])&Acts != 0 {
 		return false
 	}
 	return !slices.ContainsFunc(updateOrder[:], func(side face) bool { return w.table[w.fast.l.get(block.Next(p, side))]&Answers != 0 })
 }
 
 func (w *twoWays) set(p pos, now state) {
-	w.full.b.SetByPlugin(w.full.l.Level, p, now, true)
+	w.setFull(p, now)
+	w.setFast(p, now)
+}
+
+func (w *twoWays) setFull(p pos, now state) { w.full.b.Set(w.full.l.Level, p, now, true) }
+
+func (w *twoWays) setFast(p pos, now state) {
 	if !w.unnoticed(p, now) {
-		w.fast.b.SetByPlugin(w.fast.l.Level, p, now, true)
+		w.fast.b.Set(w.fast.l.Level, p, now, true)
 		return
 	}
 	w.spared++
@@ -102,8 +113,25 @@ func (w *twoWays) compare(step string, low, high pos) {
 		}
 	}
 	for c := range w.full.l.world.All() {
-		if got, want := len(w.fast.l.world.Column(c.Pos).Entities), len(c.Entities); got != want {
-			w.t.Fatalf("%s: %d blocks have data, want %d", step, got, want)
+		got := w.fast.l.world.Column(c.Pos)
+		if len(got.Entities) != len(c.Entities) {
+			w.t.Fatalf("%s: %d blocks have data, want %d", step, len(got.Entities), len(c.Entities))
+		}
+		if got.Heights != c.Heights {
+			w.t.Fatalf("%s: chunk %v has other heights", step, c.Pos)
+		}
+		changed, relit := c.ChangedSections(), c.RelightSections()
+		if got.ChangedSections() != changed || got.RelightSections() != relit {
+			w.t.Fatalf("%s: clients or light hear of sections %v and %v of chunk %v, want %v and %v", step, got.ChangedSections(), got.RelightSections(), c.Pos, changed, relit)
+		}
+		for i := range c.Sec {
+			a, b := &got.Sec[i], &c.Sec[i]
+			if a.NonAir != b.NonAir || a.WithFluid != b.WithFluid || a.Ticking != b.Ticking {
+				w.t.Fatalf("%s: section %d of chunk %v counts %d blocks, %d with a fluid and %d that tick, want %d, %d and %d", step, i, c.Pos, a.NonAir, a.WithFluid, a.Ticking, b.NonAir, b.WithFluid, b.Ticking)
+			}
+			if changed.Has(i) && *got.ChangedCells(i) != *c.ChangedCells(i) || relit.Has(i) && *got.RelightCells(i) != *c.RelightCells(i) {
+				w.t.Fatalf("%s: clients or light hear of other blocks in section %d of chunk %v", step, i, c.Pos)
+			}
 		}
 	}
 	for i := range w.ears {
@@ -164,6 +192,31 @@ func TestUnnoticedPhysicsInRandomPlaces(t *testing.T) {
 					t.Errorf("only %d changes of 250 went the short way: that is no good test", w.spared)
 				}
 			})
+		}
+	})
+}
+
+// TestPhysicsAmidAChainIsNoticed lets a plugin build when it hears of a current. The updates of its plain block wait their turn then, and reach what it puts beside that block.
+func TestPhysicsAmidAChainIsNoticed(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		w := inTwoWays(t, d)
+		free := p3(4, 2, 0)
+		for i, set := range []func(pos, state){w.setFull, w.setFast} {
+			w.ears[i].build = func() {
+				set(free, w.full.state("stone"))
+				set(block.Next(free, geom.West), w.full.state("oak_fence"))
+			}
+		}
+		w.set(p3(0, 1, 0), w.full.state("redstone_lamp"))
+		w.set(p3(0, 2, 0), w.full.state("redstone_wire"))
+		w.set(p3(1, 2, 0), w.full.state("redstone_block"))
+		if w.ears[0].build != nil || w.ears[1].build != nil {
+			t.Fatal("nobody has heard of a current")
+		}
+		w.compare("a fence beside a stone", p3(-2, 0, -2), p3(7, 5, 3))
+		w.full.expect(block.Next(free, geom.West), "oak_fence[east=true]")
+		if w.fast.b.Unsettled() {
+			t.Error("updates still wait after the chain")
 		}
 	})
 }
