@@ -324,6 +324,8 @@ func (m *masonry) React(_ *tick.Level, _ *world.Column, _ int, cells *world.Cell
 	cells.Each(func(i int) { m.reactions = append(m.reactions, registry.State(olds[i])) })
 }
 
+func (m *masonry) Notices() []byte { return make([]byte, len(m.r.data.States)) }
+
 func (m *masonry) Fit(_ *tick.Level, _ geom.BlockPos, s registry.State) registry.State { return s }
 
 func (m *masonry) Saved(_ *tick.Level, at geom.BlockPos) *nbt.Compound { return m.saved[at] }

@@ -16,6 +16,7 @@ import gopher.gen.Out;
 import gopher.link.LiveObjects;
 import gopher.link.TestRegion;
 import gopher.live.core.MemoryCore;
+import gopher.live.world.Edits;
 import gopher.scenario.Scenario;
 import java.lang.management.ManagementFactory;
 import net.kyori.adventure.text.Component;
@@ -114,6 +115,7 @@ final class CostChecks {
         RegisteredListener nothing = new RegisteredListener(new Listener() {}, (listener, event) -> { },
                 EventPriority.NORMAL, Anybody.PLUGIN, false);
         PlayerMoveEvent.getHandlerList().register(nothing);
+        Edits.flush(); // what earlier checks have changed goes with the next event
         int before = core.uses().values().stream().mapToInt(Integer::intValue).sum();
         measure("move", EVENTS, () -> {
             Out answer = new Out();

@@ -161,6 +161,8 @@ func (y yard) React(l *tick.Level, c *world.Column, section int, cells *world.Ce
 	y.blocks.React(l, c, section, cells, olds, settle, neighbours)
 }
 
+func (y yard) Notices() []byte { return y.blocks.Notices() }
+
 func (y yard) Fit(l *tick.Level, at geom.BlockPos, s registry.State) registry.State {
 	return y.blocks.Fit(l, at, s)
 }

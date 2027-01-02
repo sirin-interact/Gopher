@@ -304,6 +304,13 @@ public final class CoreExtras {
                 Arrays.fill(sizes, 1.5);
                 out.doubles(sizes);
             }
+            case 951 -> { // sand answers and acts, a fence only answers, and a torch only acts
+                byte[] notices = new byte[gopher.value.Values.current().blocks().states().count()];
+                notices[MemoryCore.state(Material.SAND)] = 3;
+                notices[MemoryCore.state(Material.OAK_FENCE)] = 1;
+                notices[MemoryCore.state(Material.TORCH)] = 2;
+                out.bytes(notices);
+            }
             default -> throw MemoryCore.error(Err.UNSUPPORTED, "op " + op);
         }
     }

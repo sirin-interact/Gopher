@@ -62,6 +62,13 @@ func (v voice) ServerSizes() ([]float64, error) {
 	return sizes, nil
 }
 
+func (v voice) ServerNotices() ([]byte, error) {
+	if v.api.game.Blocks == nil {
+		return nil, ErrUnsupported
+	}
+	return v.api.game.Blocks.Notices(), nil
+}
+
 func (v voice) ServerUsage() (Usage, error) {
 	if v.api.game.Usage == nil {
 		return Usage{}, ErrUnsupported
