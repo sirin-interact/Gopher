@@ -14,6 +14,7 @@ type wings struct {
 	feet  bool    // on the ground it pushes itself off like those that walk
 	lands bool    // falls while it goes nowhere
 	light bool    // never falls
+	wary  bool    // looks for its way also where nothing is in between, and keeps off plants
 }
 
 const (
