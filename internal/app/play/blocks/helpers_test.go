@@ -878,6 +878,8 @@ func (*builder) Reach() float64             { return 4.5 }
 func (b *builder) Faced() float32           { return b.faced }
 func (b *builder) Builds(pos, state) bool   { return b.fits == nil }
 func (b *builder) Allowed(pos, state) bool  { return !b.barred }
+func (b *builder) Puts(pos, state) bool     { return !b.barred }
+func (b *builder) Touches(pos) bool         { return !b.barred }
 func (b *builder) Fits(_ bool, p pos) bool  { return b.fits == nil || b.fits(p) }
 func (b *builder) Digs(p pos) bool          { return b.fits == nil || b.fits(p) }
 func (b *builder) Creative() bool           { return b.creative }

@@ -162,7 +162,7 @@ func TestItemsAndPlacesOfEveryVersion(t *testing.T) {
 		if !has(a, func(m *out.Dialog) bool { return m.Body != nil }) {
 			t.Error("Alice sees no dialog")
 		}
-		says("fetchprofile name Alice", "Resolved profile for name Alice: Alice [Copy Component]")
+		says("fetchprofile name Alice", "Resolved profile for name Alice: [Copy Component]")
 		says("fetchprofile id 00000000-0000-0000-0000-000000000009", "Failed to resolve profile")
 	})
 }

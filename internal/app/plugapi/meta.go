@@ -160,6 +160,9 @@ func (o ops) EntityMeta(id int32, name string) (any, error) {
 		if v, ok := saved(e).Get(name); ok {
 			return v, nil
 		}
+		if at, ok := entities.OriginOf(e); ok && name == savedOrigin {
+			return nbt.NewList(nbt.Double, at.X, at.Y, at.Z), nil
+		}
 		return nbt.NewCompound(), nil
 	}
 	all := o.api.savedForm(e)
@@ -363,7 +366,10 @@ func (a *API) replaceSynced(e *entity.Entity, s entity.Slot, x any) error {
 	return nil
 }
 
-const savedTags = "Tags"
+const (
+	savedTags   = "Tags"
+	savedOrigin = "Paper.Origin"
+)
 
 // setSaved changes a key of the saved form, or all of it. What the game models changes with it, except for players,
 // whose state has ops of its own.

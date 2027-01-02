@@ -189,6 +189,7 @@ func (s *Entities) Introduce(e *entity.Entity, l *tick.Level, why Reason) (bool,
 		return false, nil
 	}
 	s.moveIn(e)
+	e.Stored = false
 	if err := s.Enter(e, l); err != nil {
 		return true, err
 	}

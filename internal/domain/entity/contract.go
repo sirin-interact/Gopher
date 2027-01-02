@@ -51,10 +51,12 @@ type Entity struct {
 	Extra    *nbt.Compound
 	Filed    any // what is known of the file that has it
 	Age      int32
-	Seen     bool // its id crossed the bridge, so the JVM must be told when it goes
-	Still    bool // a plugin moves it, so its logic rests
-	Alight   bool // it looks as if it was on fire
-	Posed    bool // it stays in its pose, whatever it does
+	Origin   geom.Vec3 // where it came into the world, unless it is Stored. Beings have that in Extra
+	Stored   bool      // it comes from a file
+	Seen     bool      // its id crossed the bridge, so the JVM must be told when it goes
+	Still    bool      // a plugin moves it, so its logic rests
+	Alight   bool      // it looks as if it was on fire
+	Posed    bool      // it stays in its pose, whatever it does
 	Friction Verdict
 	Removed  Removal
 }

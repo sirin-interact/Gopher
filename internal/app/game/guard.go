@@ -26,7 +26,7 @@ func (g *Game) protects(l *tick.Level, p *entities.Player, at geom.BlockPos) boo
 	if radius <= 0 || g.land(l) != g.spawnLand() {
 		return false
 	}
-	spawn, _ := g.spawnIn(g.land(l))
+	spawn, _ := g.heartOf(g.land(l))
 	if max(distance(at.X, spawn.X), distance(at.Z, spawn.Z)) > radius {
 		return false
 	}
