@@ -310,7 +310,7 @@ func (a *Atlas) Grows(st item.Stack) bool {
 	if m == nil || m.Locked || m.Scale >= chart.Coarse || m.Quest != nil && !m.Quest.Done {
 		return false
 	}
-	if _, known := a.opt.Data.TagsOf("minecraft:item")["minecraft:extendable_maps"]; known {
+	if a.opt.Data.Knows("minecraft:item", "minecraft:extendable_maps") {
 		return true // for the recipe asks for this tag, and maps to landmarks are other items
 	}
 	if m.Quest != nil && landmarks[item.Canonical(string(m.Quest.Decoration))] {

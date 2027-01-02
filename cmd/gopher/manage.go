@@ -19,8 +19,10 @@ import (
 // managed is the server for programs that speak the management protocol.
 type managed struct {
 	manage.Server
-	stop context.CancelFunc
-	done chan struct{}
+	stop  context.CancelFunc
+	done  chan struct{}
+	over  chan struct{} // closed behind the last save
+	saved bool          // by then
 }
 
 const (
@@ -85,7 +87,8 @@ func (s *site) listenManager() *managed {
 	}
 	s.log.Infof("The management server listens on %s://%s", scheme, l.Addr())
 	ctx, stop := context.WithCancel(context.Background())
-	m.stop, m.done = stop, make(chan struct{})
+	m.stop, m.done, m.over = stop, make(chan struct{}), make(chan struct{})
+	m.Final = func() bool { <-m.over; return m.saved }
 	go func() {
 		defer close(m.done)
 		if err := m.Serve(ctx, l); err != nil {
@@ -104,9 +107,11 @@ func (s *site) jvmFlag(name string) string {
 	return ""
 }
 
-// end tells the clients that the server stops, and waits until they know.
-func (m *managed) end() {
+// end tells the clients whether the world is saved, and waits until they know.
+func (m *managed) end(saved bool) {
 	if m != nil {
+		m.saved = saved
+		close(m.over)
 		m.stop()
 		<-m.done
 	}

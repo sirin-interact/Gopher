@@ -7,6 +7,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -21,9 +22,17 @@ func onlyWhen(so func(*thought) bool, g goal) goal {
 	return g
 }
 
+// readFluids learns what water is good for. Versions without the tags, some of which came with 26.3 and some with 26.4, mean water.
+func (s *Entities) readFluids() {
+	water := s.data.ID(fluids, "minecraft:water")
+	for tag, to := range map[key.Key]*bool{"minecraft:entity_floatable": &s.buoys, "minecraft:swimmable": &s.swims, "minecraft:axolotl_tries_to_find": &s.lures} {
+		*to = !s.data.Knows(fluids, tag) || s.data.Tagged(fluids, tag, water)
+	}
+}
+
 func swimming(t *thought) bool {
 	im := &t.m.fluids
-	return im.Lava > 0 || im.Water > t.m.wades()
+	return im.Lava > 0 || t.w.s.buoys && im.Water > t.m.wades()
 }
 
 // wades returns the depth up to which a being walks through water. Small ones and cubes swim in any.
@@ -203,54 +212,130 @@ const temptedNear = 2.5 // blocks from the food at which most beings stop
 
 // tempts is tempted for a being that stops at some distance.
 func tempts(rank int8, pace, near float64) goal {
-	const calm = 50
-	// lures reports whether a player who is some blocks away, squared, tempts a being that notices others from up to reach blocks away.
-	lures := func(t *thought, p *Player, far, reach float64) bool {
-		noticed := max(reach*t.visible(p), min(reach, leastSight))
-		return (t.m.kind.eats(p.Gear[MainHand]) || t.m.kind.eats(p.Gear[OffHand])) && far < noticed*noticed
-	}
-	return goal{name: "tempt", rank: rank, uses: walks | looks, begin: func(t *thought) bool {
-		m := &t.m.mind
-		if m.calm > 0 {
-			m.calm--
-			return false
-		}
-		reach := t.m.Value(t.w.s.known.temptRange)
-		if reach > temptSight {
-			if _, far := t.nearest(); far > sq(temptSight) {
-				return false
-			}
-		}
-		best, found := reach*reach, false
-		for _, g := range t.w.humans(reach) {
-			if d := between(g.at, t.b.Pos); d < best {
-				if p := t.w.room.players[g.who]; lures(t, p, d, reach) {
-					m.feeder, best, found = p.ID, d, true
-				}
-			}
-		}
-		return found
-	}, stay: func(t *thought) bool {
-		p, reach := t.player(t.m.mind.feeder), t.m.Value(t.w.s.known.temptRange)
-		return p != nil && lures(t, p, between(p.Body.Pos, t.b.Pos), reach)
-	}, run: func(t *thought) {
-		p := t.player(t.m.mind.feeder)
-		t.lookAtEntity(p.Entity, mostHeadTurn+20)
+	return lured(goal{name: "tempt", rank: rank, run: func(t *thought) {
+		o := t.feeder()
+		t.lookAtEntity(o, mostHeadTurn+20)
 		if t.m.kind.nudges && t.free() {
-			t.chase(p.Entity, pace, 0)
-		} else if between(p.Body.Pos, t.b.Pos) < near*near {
+			t.chase(o, pace, 0)
+		} else if between(o.Body.Pos, t.b.Pos) < near*near {
 			t.halt()
 		} else if t.m.kind.wings != nil && !t.walking() && t.m.mind.from != blockAt(t.b.Pos) { // it has glided on into another block
 			if t.mayLook() {
-				t.headsFor(p.Entity, pace, 1)
+				t.headsFor(o, pace, 1)
 			}
-		} else if t.legs().OnGround || t.m.fluids.Water > 0 || t.m.fluids.Lava > 0 || t.glides(p.Body.Pos) { // no way is found in the air
-			t.chase(p.Entity, pace, 1)
+		} else if t.legs().OnGround || t.m.fluids.Water > 0 || t.m.fluids.Lava > 0 || t.glides(o.Body.Pos) { // no way is found in the air
+			t.chase(o, pace, 1)
 		}
-	}, end: func(t *thought) {
-		t.m.mind.calm = calm
-		t.halt()
-	}}
+	}, end: halts}, func(t *thought) (best *Player) {
+		reach := t.m.Value(t.w.s.known.temptRange)
+		if reach > temptSight {
+			if _, far := t.nearest(); far > sq(temptSight) {
+				return nil
+			}
+		}
+		most := reach * reach
+		for _, g := range t.w.humans(reach) {
+			if d := between(g.at, t.b.Pos); d < most {
+				p := t.w.room.players[g.who]
+				noticed := max(reach*t.visible(p), min(reach, leastSight))
+				if (t.craves(p.Gear[MainHand]) || t.craves(p.Gear[OffHand])) && d < noticed*noticed {
+					best, most = p, d
+				}
+			}
+		}
+		return best
+	})
+}
+
+// craves reports whether a being follows who holds something.
+func (t *thought) craves(st item.Stack) bool {
+	return t.m.kind.eats(st) || t.m.kind.bait != "" && t.w.s.isItem(st, t.m.kind.bait)
+}
+
+const (
+	temptCalm = 50 // looks after it has followed somebody that a being takes before it does so again
+	lureLasts = 3  // ticks for which an answer counts before a being sets out
+)
+
+// lured is a goal to go after the player that finds returns, as long as it returns one.
+func lured(g goal, finds func(*thought) *Player) goal {
+	comes := func(t *thought, sure bool) bool {
+		p := finds(t)
+		if p == nil {
+			return false
+		}
+		o := t.comesTo(p, sure)
+		if o != nil {
+			t.m.mind.feeder = o.ID
+		}
+		return o != nil
+	}
+	end := g.end
+	g.uses = walks | looks
+	g.begin = func(t *thought) bool {
+		if m := &t.m.mind; m.calm > 0 {
+			m.calm--
+			return false
+		}
+		return comes(t, false)
+	}
+	g.stay = func(t *thought) bool { return comes(t, true) }
+	g.end = func(t *thought) {
+		t.m.mind.calm = temptCalm
+		end(t)
+	}
+	return g
+}
+
+// comesTo returns whom a being follows for what a player holds, or nil. Others who want a say are asked about the next time, and may choose somebody
+// else. sure is for one that follows somebody already.
+func (t *thought) comesTo(p *Player, sure bool) *entity.Entity {
+	if t.w.s.hears&Lures == 0 {
+		return p.Entity
+	}
+	o := t.feeder()
+	if sure && o == nil {
+		return nil
+	}
+	if slow := t.m.kind.senses || t.m.Baby() && happyOf(t.e) != nil; !slow || t.brainLook() {
+		t.plan(deed{do: asksForLure, other: p.ID})
+	}
+	if !sure && !t.allowed() {
+		return nil
+	}
+	return o
+}
+
+// allowed reports whether others have just let a being follow somebody.
+func (t *thought) allowed() bool {
+	return t.w.s.hears&Lures != 0 && t.m.mind.feeder != 0 && t.e.Age-t.m.mind.allowed < lureLasts
+}
+
+func asksForLure(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	o := s.roomOf(e).ents.ByID(d.other)
+	if o == nil {
+		return
+	}
+	to := o
+	if !s.env.Listener.Targeting(e, &to, AtFood) || !alive(to) || LivingOf(to) == nil || m.kind.senses && !isPlayer(to) {
+		to = nil // those with senses follow players only
+	}
+	m.mind.feeder, m.mind.allowed = idOf(to), e.Age
+}
+
+// feeder returns whom a being follows for food, or nil.
+func (t *thought) feeder() *entity.Entity {
+	o := t.w.room.ents.ByID(t.m.mind.feeder)
+	if o == nil || o == t.e {
+		return nil
+	}
+	if l := LivingOf(o); l == nil || l.Dead() {
+		return nil
+	}
+	if p, ok := o.Logic.(*Player); ok && p.Mode == Spectator {
+		return nil
+	}
+	return o
 }
 
 // closest finds the nearest being around that fits.

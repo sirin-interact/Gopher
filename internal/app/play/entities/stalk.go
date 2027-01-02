@@ -142,14 +142,14 @@ func stalkLured(rank int8, shy func(*thought) bool) goal {
 			return false
 		}
 		x := stalkerOf(t.m)
-		x.lured, x.seen = true, t.player(t.m.mind.feeder).Body
+		x.lured, x.seen = true, t.feeder().Body
 		return true
 	}
 	g.stay = func(t *thought) bool {
 		if !stay(t) {
 			return false
 		}
-		x, now := stalkerOf(t.m), &t.player(t.m.mind.feeder).Body
+		x, now := stalkerOf(t.m), &t.feeder().Body
 		was := x.seen
 		if x.seen.Rot = now.Rot; !petNear(now.Pos, t.b.Pos, stalkWary) {
 			x.seen.Pos = now.Pos

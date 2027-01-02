@@ -47,9 +47,9 @@ func (f *Food) load(c *nbt.Compound) {
 	f.Exhaustion = float32(decimal(c, "foodExhaustionLevel", 0))
 }
 
-// Tire makes a player hungrier, unless it is invulnerable.
+// Tire makes a player hungrier, unless it is invulnerable. Plugins hear also of walks, which cost nothing.
 func (s *Entities) Tire(p *Player, exhaustion float32, why Effort) {
-	if !p.Abilities.Invulnerable && exhaustion != 0 {
+	if !p.Abilities.Invulnerable && (exhaustion != 0 || (why == Walking || why == Crouching) && s.env.Listener.Tires()) {
 		p.exhaust(s.env.Listener.Tiring(p, why, exhaustion))
 	}
 }
@@ -72,9 +72,10 @@ func (s *Entities) SetFood(p *Player, level int32) bool {
 	return true
 }
 
-// Feed is what a meal does.
+// Feed is what a meal does. Listeners hear of all that it gives, even if less has room.
 func (s *Entities) Feed(p *Player, points int32, saturation float32) {
-	if s.SetFood(p, p.Food.Level+points) {
+	if level := p.Food.Level + points; s.env.Listener.FoodChanging(p, &level) {
+		p.Food.Level = min(max(level, 0), fullFood)
 		p.Food.Saturation = min(max(p.Food.Saturation+saturation, 0), float32(p.Food.Level))
 	}
 }

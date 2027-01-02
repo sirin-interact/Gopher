@@ -381,7 +381,7 @@ func (s *Entities) finishMeal(p *Player) {
 	if st.Count <= 0 || st.Item != u.st.Item {
 		return
 	}
-	eaten := st.WithCount(1)
+	eaten := st
 	var instead *item.Stack
 	if !s.env.Listener.Consuming(p, &eaten, u.off, &instead) || !alive(p.Entity) || p.Dead() || p.Inventory.Get(slot) != st {
 		return
@@ -424,7 +424,9 @@ func (s *Entities) hearsMeal(e *entity.Entity, st item.Stack) {
 // digestMeal lets what a player has consumed work.
 func (s *Entities) digestMeal(p *Player, st item.Stack) {
 	if food := s.compoundPart(st, foodPart); food != nil {
+		p.Meal = st
 		s.Feed(p, number(food, "nutrition", 0), float32(decimal(food, "saturation", 0)))
+		p.Meal = item.Stack{}
 		s.swallow(p.Entity, st)
 	}
 	s.digests(p.Entity, st)

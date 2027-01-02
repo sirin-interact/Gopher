@@ -160,7 +160,7 @@ func bearStands(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 
 func bearMinds(t *thought) {
 	x := t.m.Nature.(*PolarBear)
-	t.farmForgives()
+	t.forgives()
 	x.warns = max(x.warns-1, 0)
 	if x.Until != calm && !x.raging(t.w.s.now(t.w.room.Level, t.e)) {
 		x.calmsDown()

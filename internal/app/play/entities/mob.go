@@ -145,7 +145,7 @@ type thought struct {
 	m     *Mob
 	b     *entity.Body // what becomes of it
 	mount *entity.Body // of the mob that it steers, nil for none
-	under *species     // of that mob
+	under *Mob         // that mob
 	dst   []tick.Intent
 	gait  gait
 	near  *Player // the closest one, nil for nobody

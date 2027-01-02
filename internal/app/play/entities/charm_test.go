@@ -680,6 +680,46 @@ func TestBeingsSummonedByEnchantments(t *testing.T) {
 	equal(t, "one that may not appear", summons("pig", "stick", true), "[ENCHANTMENT] 1")
 }
 
+// On official servers, 32 of each kind: all call at once but the slimes, all skeletons have a bow, and slimes come in all sizes.
+func TestLooksOfThoseSummonedByEnchantments(t *testing.T) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			b, _ := newSpellLab(t, version)
+			p, _ := b.join("Anna", 0.5, 64, 0.5)
+			summoned := func(name string) []*entity.Entity {
+				b.quiet()
+				for range 32 {
+					b.enact(b.roomOf(p.Entity), p.Entity, &deedOf{Deed: loot.Deed{Kind: loot.Summons, Entity: b.Types.ID(key.MC(name))}, owner: p.Entity, st: b.stack("stick", 1)})
+				}
+				return b.of(name)
+			}
+			bows := 0
+			for _, e := range summoned("skeleton") {
+				if b.isItem(e.Logic.(*Mob).Gear[MainHand], "minecraft:bow") {
+					bows++
+				}
+			}
+			equal(t, "skeletons with a bow", bows, 32)
+			equal(t, "calls of skeletons", b.heard("minecraft:entity.skeleton.ambient"), 32)
+			sizes := map[int]int{}
+			for _, e := range summoned("slime") {
+				sizes[int(e.Logic.(*Mob).Nature.(*Slime).Size)]++
+			}
+			if len(sizes) != 3 {
+				t.Errorf("slimes by size: %v", sizes)
+			}
+			voices := map[string]int{}
+			for _, e := range summoned("cow") {
+				voice, _ := e.Extra.String("sound_variant")
+				voices[voice]++
+			}
+			if plain := b.heard("minecraft:entity.cow.ambient"); plain+b.heard("minecraft:entity.cow_moody.ambient") != 32 || (len(voices) == 2) != (plain < 32) {
+				t.Errorf("%d cows call as usual, voices %v", plain, voices)
+			}
+		})
+	}
+}
+
 // Measured with a stand, 0.5 blocks wide and 1.975 high, and 480 particles of each kind.
 func TestWhereParticlesOfEnchantmentsAppear(t *testing.T) {
 	b := newLab(t, nil)

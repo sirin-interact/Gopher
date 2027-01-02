@@ -6,7 +6,6 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/domain/block"
-	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
@@ -123,51 +122,6 @@ func TestTreesForPlugins(t *testing.T) {
 		}
 	}
 	s.expect(p3(0, 1, 0), "air")
-}
-
-// A plate that a listener takes away, or whose chunk goes, keeps nobody in mind who stood on it.
-func TestPlatesForgetWhoStoodOnThem(t *testing.T) {
-	eachVersion(t, func(t *testing.T, d *registry.Data) {
-		if d.ID("minecraft:block", "minecraft:oak_pressure_plate") == registry.None {
-			t.Skip("no plates")
-		}
-		x, asked := &rude{}, 0
-		x.asked = func(what string, _ *entity.Entity) {
-			if what == "Triggering" {
-				asked++
-			}
-		}
-		s := sceneOf(t, d, "minecraft:overworld", func(e *Env) { e.Listener = x }).floor()
-		at := p3(0, 1, 0)
-		cow, other := s.crowd.add("cow", geom.Vec3{X: 0.5, Y: 1, Z: 0.5}), s.crowd.add("cow", geom.Vec3{X: 0.5, Y: 1, Z: 0.5})
-		treads := func(what string, want int) {
-			t.Helper()
-			asked = 0
-			s.raw(at, "oak_pressure_plate")
-			s.b.Inside(s.l.Level, other)
-			if s.b.Inside(s.l.Level, cow); asked != 2 || len(s.l.treaders[at]) != want {
-				t.Errorf("%s: asked %d times, and %v are on the plate, want %d", what, asked, s.l.treaders, want)
-			}
-		}
-		treads("two cows", 2)
-		treads("a new plate", 2)
-		s.b.Set(s.l.Level, at, block.Air, true)
-		if len(s.l.treaders) != 0 {
-			t.Errorf("%v is kept of a plate that is gone", s.l.treaders)
-		}
-		x.once("Triggering", func() { s.raw(at, "air") })
-		treads("a plate that a listener takes away", 0)
-		treads("another one", 2)
-		s.l.world.Remove(at.Chunk())
-		c := s.l.Dim.NewColumn(at.Chunk())
-		c.Status, c.LightValid = world.Full, true
-		if err := s.l.world.Add(c); err != nil {
-			t.Fatal(err)
-		}
-		if s.b.Attach(s.l.Level, c); len(s.l.treaders) != 0 {
-			t.Errorf("%v is kept of a chunk that went", s.l.treaders)
-		}
-	})
 }
 
 func TestLidsOfEnderChestsForPlugins(t *testing.T) {

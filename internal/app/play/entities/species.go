@@ -34,6 +34,7 @@ type species struct {
 	recalls      int32   // half ticks that it hunts whom it does not see, 0 for the usual
 	food         []registry.ID
 	diet         key.Key // tag of food
+	bait         key.Key // what else it follows, "" for nothing
 
 	grazes   bool // likes grass
 	prowls   bool // likes the dark
@@ -47,6 +48,8 @@ type species struct {
 	flutters bool // falls slowly
 	slips    bool // berry bushes do not hold it
 	lifeless bool // does nothing by itself, such as a mannequin
+	senses   bool // notices others only now and then
+	sinks    bool // its ways lead along the ground of water
 
 	hooks
 }
@@ -99,7 +102,7 @@ func newKinds() map[string]*species {
 
 	spider := monster("spider", []goal{strikesBack(1, false), huntsPlayers(2, dim)}, []goal{
 		staysAfloat(1), shuns(2, "Armadillo", 6, 1, 1.2), leapsAt(3, 0.4),
-		fightsWith(4, 1, stubborn, fighting{pause: strikePause, hit: strikes, stays: true, afar: true}), stroll(5, 0.8),
+		fightsOn(4, 1, stubborn), stroll(5, 0.8),
 	})
 	spider.act = clings
 
@@ -139,6 +142,7 @@ func (s *Entities) readKinds() {
 			if info.Is("Animal") && k.costs[path.Fire] > 0 {
 				k.costs[path.Fire] = -1
 			}
+			k.sinks = slices.ContainsFunc(sinkers[:], info.Is)
 			s.kinds[i] = k
 		}
 		if slotsOn(info) > 0 {
