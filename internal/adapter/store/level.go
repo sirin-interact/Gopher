@@ -69,7 +69,11 @@ type Level struct {
 	o       Options
 	version int32
 
-	mu     sync.Mutex // held while files are written
+	// Whoever changes the level or its files holds saving from the beginning to the end. What is in memory belongs to mu, which is free while the
+	// disk is at work: the tick reads saved data, and must not wait for a save beside it.
+	saving sync.Mutex
+	mu     sync.Mutex
+	onWay  *draft // the file that is being written
 	layout layout
 	inUse  sync.RWMutex // held for reading while the file of a player is, so that Close waits
 	open   bool         // changes with mu and inUse held, one of them is enough to read it
@@ -78,6 +82,7 @@ type Level struct {
 	drafts drafts
 	ids    worldIDs
 	free   func(dir string) (bytes int64, err error)
+	write  func(path, old string, content []byte) error // replaceFile
 }
 
 // worldIDs has a lock of its own, because players are saved while level.dat is.
@@ -127,7 +132,7 @@ var _ port.LevelStore = (*Level)(nil)
 
 func NewLevel(o Options) *Level {
 	o.Dir = filepath.Clean(o.Dir)
-	return &Level{o: o, version: o.Data.Version.Data, layout: findLayout(o.Dir, o.Data.Version.Data), free: filesys.Free}
+	return &Level{o: o, version: o.Data.Version.Data, layout: findLayout(o.Dir, o.Data.Version.Data), free: filesys.Free, write: replaceFile}
 }
 
 // Folder returns the folder of a dimension, in which region, entities and poi are.
@@ -140,6 +145,16 @@ func HasLevel(dir string) bool {
 	return filesys.Exists(levelFile(dir)) || filesys.Exists(levelFile(dir)+"_old")
 }
 
+// change is for everybody who writes, and returns what to call at the end.
+func (l *Level) change() (done func()) {
+	l.saving.Lock()
+	l.mu.Lock()
+	return func() {
+		l.mu.Unlock()
+		l.saving.Unlock()
+	}
+}
+
 func (l *Level) setOpen(open bool) {
 	l.inUse.Lock()
 	defer l.inUse.Unlock()
@@ -148,8 +163,7 @@ func (l *Level) setOpen(open bool) {
 
 // Open locks and reads the world, or creates it.
 func (l *Level) Open(ctx context.Context) (*port.LevelInfo, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	defer l.change()()
 	if l.open {
 		return nil, errors.New("the level is open already")
 	}
@@ -472,8 +486,7 @@ func (l *Level) Save(info *port.LevelInfo) error {
 
 // saveLevel writes the level.dat of the level and returns the folders of those that other worlds have.
 func (l *Level) saveLevel(info *port.LevelInfo) (others []string, err error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	defer l.change()()
 	if !l.open {
 		return nil, ErrClosed
 	}
@@ -501,8 +514,7 @@ func (l *Level) saveLevel(info *port.LevelInfo) (others []string, err error) {
 
 // saveRoot writes the level.dat of another world of Paper, which has rules, weather and a spawn of its own.
 func (l *Level) saveRoot(dir string, info *port.LevelInfo) error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	defer l.change()()
 	if !l.open {
 		return ErrClosed
 	}
@@ -515,8 +527,7 @@ func (l *Level) saveRoot(dir string, info *port.LevelInfo) error {
 
 // saveTime is saveOverrides for a world that may be gone.
 func (l *Level) saveTime(dim key.Key, info *port.LevelInfo) error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	defer l.change()()
 	if !l.open {
 		return ErrClosed
 	}
@@ -679,8 +690,7 @@ func (l *Level) saved(dim, name key.Key) (*nbt.Compound, error) {
 
 // PutSaved stores data under a name and returns when it is on the device.
 func (l *Level) PutSaved(d *world.Dimension, name key.Key, data *nbt.Compound) error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	defer l.change()()
 	if !l.open {
 		return ErrClosed
 	}
@@ -729,8 +739,7 @@ func (l *Level) IDOf(dim key.Key) ([16]byte, error) {
 
 // WorldID returns the id that plugins know a dimension by. A dimension that is new gets one.
 func (l *Level) WorldID(dim key.Key) ([16]byte, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	defer l.change()()
 	if !l.open {
 		return [16]byte{}, ErrClosed
 	}
@@ -792,8 +801,7 @@ func NewID() (id [16]byte) {
 // Close gives the world free for other processes. Players cannot be loaded or saved from then on.
 func (l *Level) Close() error {
 	err := l.settleAll()
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	defer l.change()()
 	l.setOpen(false)
 	l.drafts.set(nil)
 	l.unlock()

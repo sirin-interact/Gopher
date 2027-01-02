@@ -1963,7 +1963,7 @@ public final class MemoryCore implements Link {
             case 325 -> {
                 int id = in.i32();
                 String field = in.str();
-                Object stored = id < NONE && guests.containsKey(field) ? guests.get(field) : entity(id).fields.get(field);
+                Object stored = id <= NONE && guests.containsKey(field) ? guests.get(field) : entity(id).fields.get(field);
                 out.bytes(nbt(stored instanceof Item ? null : stored));
             }
             case 326 -> {

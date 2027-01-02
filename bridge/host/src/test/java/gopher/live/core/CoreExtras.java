@@ -260,6 +260,11 @@ public final class CoreExtras {
                 out.bool(ticket == 3);
                 out.bytes(new byte[0]);
             }
+            case 832 -> {
+                in.i32();
+                in.i32();
+                out.ints(new int[0]);
+            }
             case 840 -> out.bool(true);
             // Nobody does anything at once here, and nobody finds anything.
             case 841, 842, 843 -> {

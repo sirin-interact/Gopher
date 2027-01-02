@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"fmt"
 	"testing"
 
@@ -34,7 +35,7 @@ func TestEveryWayOutIsTakenOnce(t *testing.T) {
 		"evicted": func(r *rig, c *client) {
 			opening, _ := r.gate.opening()
 			v := port.Admission{OK: true, Profile: c.profile}
-			r.Service.admit(r.attempt(c.Login()), &v, opening)
+			r.Service.admit(context.Background(), r.attempt(c.Login()), &v, opening)
 		},
 		"stopped":   func(r *rig, _ *client) { r.Disconnect(text.Plain("stopped")) },
 		"restarted": func(r *rig, _ *client) { r.Accept(false); r.Disconnect(text.Plain("restarted")); r.Accept(true) },

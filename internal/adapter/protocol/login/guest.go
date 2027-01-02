@@ -58,6 +58,7 @@ func translationOf(find func(state, direction, name string) (int32, bool)) (t tr
 type guest struct {
 	*Server
 	remote    netip.AddrPort
+	balancer  netip.AddrPort
 	threshold int
 	wake      func() // interrupts the reader
 
@@ -72,6 +73,9 @@ type guest struct {
 var _ port.Guest = (*guest)(nil)
 
 func (g *guest) Remote() netip.AddrPort { return g.remote }
+
+// Balancer makes it a port.Balanced.
+func (g *guest) Balancer() netip.AddrPort { return g.balancer }
 
 func (g *guest) Close(reason text.Text) {
 	if reason.Value == nil {

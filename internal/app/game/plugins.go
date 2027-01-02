@@ -87,7 +87,7 @@ func (g *Game) attachPlugins() {
 		Level:   func() *port.LevelInfo { return g.levels.info },
 		Worlds:  realm{g},
 		Sea:     func(l *tick.Level) int32 { return g.seaLevel(g.land(l)) },
-		Seek:    g.askTerrain(),
+		Seek:    g.askTerrain(), Treasure: g.askTreasure(),
 		Players: o.Players, Access: o.Lists, OpLevel: o.OpLevel, Known: o.Known, Properties: g.properties,
 		Enforce: g.enforce, WelcomeAs: func(m entities.Mode) { o.Mode = uint8(m) }, Protect: func(blocks int) { o.SpawnProtection = blocks }, PauseAfter: func(seconds int) { g.rest.after = seconds }, Awake: func(on bool) { g.rest.awake = on },
 		QuietRemote: o.QuietRemote, Unknown: o.Unknown, Lang: g.lang, Chunks: plugapi.ChunksOf(g.chunks), Blocks: yard{g}, Works: works{g}, Effects: ailments{g}, Commands: g.commands, Crowd: crowd{g}, Rules: rules{g}, Difficulty: rules{g},

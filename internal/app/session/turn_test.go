@@ -457,6 +457,39 @@ func TestChangedDistances(t *testing.T) {
 	}
 }
 
+// TestChunksThatAreSent: a plugin may send fewer than stay loaded around a player.
+func TestChunksThatAreSent(t *testing.T) {
+	r := newRig(t, func(o *Options) { o.Settings.View = 6 })
+	c := r.ready("Steve")
+	c.push(in.Settings{ViewDistance: 5})
+	r.step()
+	level := c.level
+	for _, x := range []struct {
+		what              string
+		do                func()
+		told, sent, loads int32 // told is 0 when the client hears nothing
+	}{
+		{"fewer in this level", func() { r.SetSends(level, 4) }, 4, 4, 5},
+		{"even fewer for this player", func() { c.SetSends(2) }, 2, 2, 5},
+		{"the player before the level", func() { r.SetSends(level, 3) }, 0, 2, 5},
+		{"more than the player sees", func() { c.SetSends(20) }, 6, 5, 5},
+		{"a level that shows less", func() { r.SetReach(level, 4, 0) }, 4, 4, 4},
+		{"as in the level again", func() { c.SetSends(0) }, 3, 3, 4},
+		{"as far as the player sees again", func() { r.SetSends(level, 0) }, 4, 4, 4},
+	} {
+		c.read()
+		x.do()
+		r.step()
+		told := int32(0)
+		if list := pick[*out.ViewDistance](c.read()); len(list) > 0 {
+			told = list[len(list)-1].Chunks
+		}
+		if told != x.told || c.Sends() != x.sent || r.tickets.loaded != x.loads {
+			t.Errorf("%s: the client hears %d and gets %d chunks of %d, want %d, %d of %d", x.what, told, c.Sends(), r.tickets.loaded, x.told, x.sent, x.loads)
+		}
+	}
+}
+
 // TestChunksThatRunForOnePlayer: a plugin may change how many do, the client may not.
 func TestChunksThatRunForOnePlayer(t *testing.T) {
 	r := newRig(t, nil)

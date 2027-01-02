@@ -9,8 +9,10 @@ import gopher.live.Live;
 import gopher.live.Registries;
 import gopher.live.entity.Spawner;
 import gopher.live.world.Collisions;
+import gopher.live.world.Fluids;
 import gopher.live.world.HostBorder;
 import gopher.live.world.HostWorld;
+import gopher.live.world.Rays;
 import gopher.live.world.Trees;
 import gopher.live.world.state.BlockStates;
 import gopher.live.world.state.HostBlockState;
@@ -18,6 +20,7 @@ import gopher.value.Values;
 import gopher.value.block.BlockForms;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtReader;
+import io.papermc.paper.block.fluid.FluidData;
 import io.papermc.paper.world.MoonPhase;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -181,6 +184,19 @@ public abstract class HostRegion implements LimitedRegion {
     public BlockData getBlockData(int x, int y, int z) {
         check(x, y, z);
         return BlockForms.of(state(x, y, z));
+    }
+
+    @Override
+    public FluidData getFluidData(int x, int y, int z) {
+        check(x, y, z);
+        return Fluids.of(state(x, y, z));
+    }
+
+    @Override
+    public boolean lineOfSightExists(Location from, Location to) {
+        check(from.getBlockX(), from.getBlockY(), from.getBlockZ());
+        check(to.getBlockX(), to.getBlockY(), to.getBlockZ());
+        return Rays.free(from.toVector(), to.toVector(), this::shape);
     }
 
     @Override
@@ -357,10 +373,13 @@ public abstract class HostRegion implements LimitedRegion {
     }
 
     /** Only what is in this region counts, because no chunk may be loaded for it. */
+    private Collection<BoundingBox> shape(int x, int y, int z) {
+        return isInRegion(x, y, z) ? getBlockData(x, y, z).getCollisionShape(new Location(world, x, y, z)).getBoundingBoxes() : List.of();
+    }
+
     @Override
     public boolean hasCollisionsIn(BoundingBox box) {
-        return Collisions.withBlocks(box, (x, y, z) -> isInRegion(x, y, z)
-                        ? getBlockData(x, y, z).getCollisionShape(new Location(world, x, y, z)).getBoundingBoxes() : List.of())
+        return Collisions.withBlocks(box, this::shape)
                 || beings.stream().anyMatch(being -> (being instanceof Boat || being instanceof Shulker) && being.getBoundingBox().overlaps(box))
                 || HostBorder.crosses(border(), box);
     }

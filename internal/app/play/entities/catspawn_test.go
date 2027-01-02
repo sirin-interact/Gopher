@@ -143,3 +143,12 @@ func TestCatsComeEveryMinute(t *testing.T) {
 	}
 	equal(t, "cats come", g.why[Naturally] > 10, true)
 }
+
+// TestMoonOfOtherWorlds has the night of a new moon in every world by its clocks. On Paper there are black cats in the nether and in the end then, as often as at a full moon, and none in the overworld.
+func TestMoonOfOtherWorlds(t *testing.T) {
+	b := newLab(t, func(e *Env) { e.Sky = &testSky{day: 4 * 24000} })
+	b.addLevel("minecraft:the_nether", 1)
+	b.pass(1)
+	equal(t, "the moon above the overworld", b.rooms[0].moon, 0)
+	equal(t, "the moon of the nether", b.rooms[1].moon, 1)
+}

@@ -24,6 +24,7 @@ import gopher.live.terrain.Terrains;
 import gopher.live.trade.Merchants;
 import gopher.live.world.HostBorder;
 import gopher.live.world.HostWorld;
+import gopher.live.world.WorldSearches;
 import gopher.live.world.Worlds;
 import gopher.relink.RemovedMembers;
 import gopher.value.ValueServer;
@@ -89,6 +90,8 @@ import org.bukkit.entity.SpawnCategory;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.server.BroadcastMessageEvent;
 import org.bukkit.generator.ChunkGenerator;
+import org.bukkit.generator.structure.Structure;
+import org.bukkit.generator.structure.StructureType;
 import org.bukkit.inventory.BlastingRecipe;
 import org.bukkit.inventory.FurnaceRecipe;
 import org.bukkit.inventory.Inventory;
@@ -99,6 +102,7 @@ import org.bukkit.inventory.Merchant;
 import org.bukkit.inventory.Recipe;
 import org.bukkit.inventory.SmokingRecipe;
 import org.bukkit.loot.LootTable;
+import org.bukkit.map.MapCursor;
 import org.bukkit.map.MapView;
 import org.bukkit.packs.ResourcePack;
 import org.bukkit.permissions.Permissible;
@@ -883,6 +887,22 @@ public abstract class LiveServer extends ValueServer {
     public MapView createMap(World world) {
         Location spawn = world.getSpawnLocation();
         return Live.maps().create(((HostWorld) world).id(), spawn.getBlockX(), spawn.getBlockZ(), MapView.Scale.FAR.getValue());
+    }
+
+    @Override
+    public ItemStack createExplorerMap(World world, Location from, Structure structure, MapCursor.Type icon, int radius, boolean unexplored) {
+        return WorldSearches.explorerMap((HostWorld) world, from, structure, icon, radius, unexplored);
+    }
+
+    @Override
+    public ItemStack createExplorerMap(World world, Location from, StructureType type, MapCursor.Type icon, int radius, boolean unexplored) {
+        return WorldSearches.explorerMap((HostWorld) world, from, type, icon, radius, unexplored);
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public ItemStack createExplorerMap(World world, Location from, org.bukkit.StructureType type, int radius, boolean unexplored) {
+        return WorldSearches.explorerMap((HostWorld) world, from, type, radius, unexplored);
     }
 
     // ---- advancements and recipes ----

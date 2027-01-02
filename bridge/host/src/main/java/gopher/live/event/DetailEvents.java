@@ -18,7 +18,6 @@ import gopher.live.player.Clients;
 import gopher.live.player.HostPlayer;
 import gopher.live.world.Places;
 import gopher.synth.Constructors;
-import gopher.value.damage.DamageSources;
 import io.papermc.paper.event.entity.EntityDyeEvent;
 import io.papermc.paper.event.entity.EntityEquipmentChangedEvent;
 import io.papermc.paper.event.entity.EntityKnockbackEvent;
@@ -38,7 +37,6 @@ import org.bukkit.DyeColor;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.damage.DamageSource;
-import org.bukkit.damage.DamageType;
 import org.bukkit.entity.AbstractArrow;
 import org.bukkit.entity.Animals;
 import org.bukkit.entity.AreaEffectCloud;
@@ -299,10 +297,10 @@ final class DetailEvents {
 
     private static void destroyed(Events.VehicleDestroy e) {
         Entity by = Wire.entity(e.by());
+        Vehicle vehicle = Wire.entity(e.id(), Vehicle.class);
         VehicleDestroyEvent event;
         try {
-            event = (VehicleDestroyEvent) DESTROYED.invokeExact(Wire.entity(e.id(), Vehicle.class),
-                    DamageSources.of(DamageType.GENERIC, by, by, null), by);
+            event = (VehicleDestroyEvent) DESTROYED.invokeExact(vehicle, Wire.harm(vehicle, by), by);
         } catch (Throwable failure) {
             throw Failures.unchecked(failure);
         }
