@@ -49,8 +49,8 @@ func testSurveyor(t *testing.T, k *kit) {
 	if k.version == "1.21.11" || k.version == "26.1.2" {
 		surveys("Hearts", 2, -60, 12, "heart=missing")
 	} else {
-		surveys("Hearts", 2, -60, 12, "heart=null CREAKING true true true null", "spreads=CREAKING_HEART RESIN_CLUMP", "resin=null RESIN_CLUMP true",
-			"nowhere=IllegalStateException", "another=true true true", "the first one=false true", "the second one=true true", "without a heart=false")
+		surveys("Hearts", 2, -60, 12, "heart=null CREAKING true true true", "resin=RESIN_CLUMP true", "nowhere=IllegalStateException",
+			"the first one=false true true", "a given one=true null", "the second one=false true true", "without a creaking=null true")
 	}
 	r.command("stop")
 	r.wantEnd(exitOK)

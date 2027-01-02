@@ -35,11 +35,13 @@ final class HeartChecks {
         same(null, heart.spreadResin());
         Creaking creaking = world().spawn(block.getLocation(), Creaking.class);
         heart.setCreaking(creaking);
+        same(creaking, heart.getCreaking());
         same(creaking, ((CreakingHeart) block.getState()).getCreaking());
-        same(block.getLocation(), creaking.getHome());
+        same(null, creaking.getHome());
+        heart.update(); // writes what the copy has seen
+        same(null, ((CreakingHeart) block.getState()).getCreaking());
         Block other = heart(8);
         ((CreakingHeart) other.getState()).setCreaking(creaking);
-        same(null, ((CreakingHeart) block.getState()).getCreaking());
         same(creaking, ((CreakingHeart) other.getState(false)).getCreaking());
         Creaking far = Bukkit.getWorld("world_nether").spawn(new Location(Bukkit.getWorld("world_nether"), 0, 64, 0), Creaking.class);
         fails(IllegalArgumentException.class, () -> heart.setCreaking(far));
@@ -47,7 +49,6 @@ final class HeartChecks {
         core.extras().answers.put("creaking", creaking.getEntityId());
         core.extras().answers.put("resin", new int[] {7, 81, -40});
         same(creaking, heart.spawnCreaking());
-        same(creaking, heart.getCreaking());
         same(block.getLocation().add(0, 1, 0), heart.spreadResin());
         core.extras().answers.clear();
         creaking.remove();

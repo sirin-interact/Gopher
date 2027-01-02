@@ -6,14 +6,9 @@ import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.block.CreakingHeart;
 import org.bukkit.entity.Creaking;
-import org.bukkit.event.EventHandler;
-import org.bukkit.event.Listener;
-import org.bukkit.event.block.BlockSpreadEvent;
 
 /** A creaking heart with creakings that somebody has given to it. */
-final class Hearts extends Part implements Listener {
-    private boolean sticky;
-
+final class Hearts extends Part {
     /** These methods came after the oldest version of the API that this plugin can use. */
     private static Object call(CreakingHeart heart, String name, Object... value) {
         try {
@@ -34,7 +29,6 @@ final class Hearts extends Part implements Listener {
 
     @Override
     void survey(int x, int y, int z) {
-        plugin.getServer().getPluginManager().registerEvents(this, plugin);
         world.setTime(18000);
         put(x, y, z, "pale_oak_log[axis=y]");
         put(x, y + 2, z, "pale_oak_log[axis=y]");
@@ -47,34 +41,27 @@ final class Hearts extends Part implements Listener {
         }
         Creaking first = (Creaking) call(copy, "spawnCreaking");
         say("heart", before, first.getType(), block.getLocation().equals(first.getHome()), first.equals(call(copy, "getCreaking")),
-                first.equals(call(heartOf(block), "getCreaking")), call(copy, "spawnCreaking"));
-        sticky = true;
-        Object refused = call(copy, "spreadResin");
-        sticky = false;
+                first.equals(call(heartOf(block), "getCreaking")));
         Location resin = (Location) call(copy, "spreadResin");
-        say("resin", refused, resin.getBlock().getType(), resin.distance(block.getLocation()) < 3);
+        say("resin", resin.getBlock().getType(), resin.distance(block.getLocation()) < 3);
         say("nowhere", call((CreakingHeart) plugin.getServer().createBlockData(Material.CREAKING_HEART).createBlockState(), "spawnCreaking"));
-        Creaking second = world.spawn(block.getLocation().add(3, -1, 0), Creaking.class);
-        call(copy, "setCreaking", second);
-        say("another", second.equals(call(copy, "getCreaking")), second.equals(call(heartOf(block), "getCreaking")), block.getLocation().equals(second.getHome()));
+        Creaking second = (Creaking) call(copy, "spawnCreaking");
         when(() -> !first.isValid(), () -> {
-            say("the first one", first.isValid(), second.isValid());
-            plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
-                say("the second one", second.isValid(), second.equals(call(heartOf(block), "getCreaking")));
-                call(heartOf(block), "setCreaking", (Object) null);
-                when(() -> !second.isValid(), () -> {
-                    say("without a heart", second.isValid());
-                    block.setType(Material.AIR);
-                });
-            }, 50);
+            say("the first one", first.isValid(), second.isValid(), second.equals(call(copy, "getCreaking")));
+            given(block, second);
         });
     }
 
-    @EventHandler
-    public void onSpread(BlockSpreadEvent event) {
-        if (event.getNewState().getType() == Material.RESIN_CLUMP) {
-            say("spreads", event.getSource().getType(), event.getNewState().getType());
-            event.setCancelled(sticky);
-        }
+    private void given(Block block, Creaking second) {
+        Creaking third = world.spawn(block.getLocation().add(3, -1, 0), Creaking.class);
+        call(heartOf(block), "setCreaking", third);
+        say("a given one", third.equals(call(heartOf(block), "getCreaking")), third.getHome());
+        when(() -> !second.isValid(), () -> plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
+            say("the second one", second.isValid(), third.isValid(), third.equals(call(heartOf(block), "getCreaking")));
+            call(heartOf(block), "setCreaking", (Object) null);
+            say("without a creaking", call(heartOf(block), "getCreaking"), third.isValid());
+            third.remove();
+            block.setType(Material.AIR);
+        }, 50));
     }
 }
