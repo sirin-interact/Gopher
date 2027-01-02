@@ -37,6 +37,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/offheap"
+	"github.com/sirin-interact/gopher/internal/platform/proc"
 	"github.com/sirin-interact/gopher/internal/platform/race"
 	"github.com/sirin-interact/gopher/tools/bots/capture"
 	"github.com/sirin-interact/gopher/tools/bots/client"
@@ -965,7 +966,9 @@ func TestCrash(t *testing.T) {
 			}
 			r.wantEnd(server.ExitCrashed)
 			r.says("The server has crashed in crashing: ")
-			if where == "tick" && !came() || where != "tick" && strings.Contains(r.output(), "Started ") {
+			if where == "tick" && proc.TakesAllAlong() {
+				r.says("it would end together with this service or container")
+			} else if where == "tick" && !came() || where != "tick" && strings.Contains(r.output(), "Started ") {
 				t.Error("the script for a restart does not follow the settings")
 			}
 			if n := strings.Count(r.output(), " ERROR]: "); n != 2 {

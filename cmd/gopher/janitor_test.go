@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -8,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/platform/proc"
 	"github.com/sirin-interact/gopher/tools/bots/client"
 )
 
@@ -60,13 +62,25 @@ func testJanitor(t *testing.T, k *kit) {
 	if out := r.output(); strings.Contains(out, "hunter2") || strings.Contains(out, "/login 1234") {
 		t.Error("the log shows what the filter hides")
 	}
+	// Keep the first run's log even when the next server rotates it.
+	log, err := os.Open(filepath.Join(dir, "logs", "latest.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer log.Close()
 	r.command("janitor switches")
 	r.command("janitor restart")
+	r.says("Everything is saved")
+	inPlace := proc.TakesAllAlong()
+	if inPlace {
+		r.says("it would end together with this service or container")
+		r.expect(ready, startLimit)
+		r.command("stop")
+	}
 	r.wantEnd(exitOK)
-	if !came() {
+	if !inPlace && !came() {
 		t.Error("the server does not come back")
 	}
-	r.says("Everything is saved")
 	properties, err := os.ReadFile(filepath.Join(dir, "server.properties"))
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +90,7 @@ func testJanitor(t *testing.T, k *kit) {
 			t.Errorf("server.properties lacks %q", want)
 		}
 	}
-	content, err := os.ReadFile(filepath.Join(dir, "logs", "latest.log"))
+	content, err := io.ReadAll(log)
 	if err != nil || strings.Contains(string(content), "hunter2") || !strings.Contains(string(content), "Everything is saved") {
 		t.Errorf("the log file holds %q, %v", content, err)
 	}
