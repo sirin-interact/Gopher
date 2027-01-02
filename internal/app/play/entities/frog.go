@@ -339,7 +339,7 @@ func frogCroaks(rank int8) goal {
 			x.croaks = 0
 			return false
 		}
-		if t.m.fluids.Water > 0 || !t.b.OnGround || t.walking() {
+		if t.m.fluids.Water > 0 || !t.b.OnGround || t.walking() || t.e.Body.Pose != t.w.s.known.standing { // a plugin may have laid it down
 			return false
 		}
 		if x.walks = t.m.mind.dice.below(frogWalks) == 0; x.walks {

@@ -147,6 +147,9 @@ func (e *Engine) advance() {
 	e.due = now
 	skipped := behind / e.period
 	e.meter.skip(uint64(skipped))
+	if e.quiet {
+		return
+	}
 	if now-e.lag.last > overloadEvery {
 		e.lag.total = 0
 	}

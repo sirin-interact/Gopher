@@ -3,6 +3,7 @@ package port
 import (
 	"context"
 	"errors"
+	"net/netip"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -37,6 +38,22 @@ type Found struct {
 	X, Z   int32                // the middle of the map
 	Pixels []byte
 }
+
+type balancerKey struct{}
+
+// WithBalancer says through which proxy in front of the server a connection comes. Everybody else gets the address of the client.
+func WithBalancer(ctx context.Context, at netip.AddrPort) context.Context {
+	return context.WithValue(ctx, balancerKey{}, at)
+}
+
+// BalancerOf returns what WithBalancer has said, or no address.
+func BalancerOf(ctx context.Context) netip.AddrPort {
+	at, _ := ctx.Value(balancerKey{}).(netip.AddrPort)
+	return at
+}
+
+// Balanced is a Link or a Guest that may come through such a proxy.
+type Balanced interface{ Balancer() netip.AddrPort }
 
 // Census is what monitoring programs learn about the server.
 type Census struct {
@@ -102,6 +119,9 @@ const (
 
 // ErrStops means that something was given up because the server stops.
 var ErrStops = errors.New("the server stops")
+
+// ErrHostGone means that no plugin could see something, because the program that runs them has ended.
+var ErrHostGone = errors.New("the plugin host is gone")
 
 // Fixer brings single things of older versions up to date. A Generator may implement it. It may take seconds.
 type Fixer interface {

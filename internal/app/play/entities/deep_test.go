@@ -661,7 +661,11 @@ func TestWardenBooms(t *testing.T) {
 		equal(t, "particles", b.deepParticles("sonic_boom") > 5, true)
 		booms, _ := b.deepHeard("entity.warden.sonic_boom")
 		equal(t, "booms", booms, 1)
-		if x, ok := last[*out.EntityVelocity](c.got); !ok || x.Vel.X < sonicPush || x.Vel.Y < 0.36 || x.Vel.Y > 0.37 { // the ways up and down count, too
+		ahead, up := sonicPush, 0.36 // the ways up and down count, too
+		if b.data.Version.Data <= version263 {
+			ahead, up = ahead*0.6*0.91, (up-0.08)*0.98
+		}
+		if x, ok := last[*out.EntityVelocity](c.got); !ok || x.Vel.X < ahead || x.Vel.Y < up || x.Vel.Y > up+0.01 {
 			t.Errorf("it is pushed with %+v", x)
 		}
 		equal(t, "the armor stand", LivingOf(stand).Health > 0, true)
@@ -712,6 +716,7 @@ func TestWardenBoomsAtSomebody(t *testing.T) {
 			}
 			client.got = nil
 			sonicBooms(b.Entities, e, m, &deed{other: p.ID})
+			b.tickPlayer(b.roomOf(p.Entity), p)
 			v, _ := last[*out.EntityVelocity](client.got)
 			equal(t, c.what+", is hurt", p.Health < 20, c.hurt)
 			equal(t, c.what+", is pushed", v != nil && v.Vel.X > 1, c.pushed)

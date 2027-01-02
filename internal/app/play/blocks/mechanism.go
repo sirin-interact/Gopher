@@ -718,7 +718,7 @@ func (l *level) measureDay(p pos, s state) {
 	}
 	if t.Is(s, block.Inverted) {
 		n = 15 - n
-	} else if n > 0 {
+	} else if n > 0 && l.sunMoves() {
 		// Around noon it counts most.
 		angle := sunAngle(l.b.env.Sky.DayTime(l.Level))
 		top := 0.0

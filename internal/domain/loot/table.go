@@ -99,6 +99,7 @@ func (t *Tables) Renew() {
 
 // Table is one loot table.
 type Table struct {
+	kind     string
 	pools    []pool
 	apply    modifier
 	size     int     // of its file
@@ -138,6 +139,7 @@ func (t *Tables) Table(name key.Key) (*Table, error) {
 		p.within = "loot table " + string(name)
 		l.table = p.table(n)
 		if err = n.Err(); err == nil {
+			l.table.kind = kindOf(n)
 			t.check(name, n.Apart())
 		}
 	}

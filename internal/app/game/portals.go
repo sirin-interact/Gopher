@@ -76,10 +76,10 @@ type search struct {
 
 // InPortal is told in every tick in which an entity touches a portal.
 func (o others) InPortal(e *entity.Entity, at blocks.Place) {
-	if e.Vehicle != 0 || e.Removed != entity.Alive {
+	g := o.Game
+	if e.Vehicle != 0 || e.Removed != entity.Alive || g.encounters.Stays(e) {
 		return
 	}
-	g := o.Game
 	if g.portals.by == nil {
 		g.portals.by = map[entity.ID]*passage{}
 	}
@@ -213,7 +213,7 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 	}
 	e := at.Level.Ents.ByID(id)
 	if e != nil {
-		if p, ok := e.Logic.(*entities.Player); ok {
+		if p, ok := e.Logic.(*entities.Player); ok && !clicksPortals(e) {
 			g.progress.Happened(p, "minecraft:enter_block", progress.Happening{At: &at.Pos, State: &at.State})
 		}
 	}
@@ -237,6 +237,9 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 		}
 	}
 	if e == nil || to == nil || nether && to.dim.Key == theNether && !(rules{g}).on(at.Level, "minecraft:allow_entering_nether_using_portals") {
+		if e != nil {
+			leadsNowhere(e)
+		}
 		stay()
 		return
 	}
@@ -278,6 +281,9 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 			if stay(); isNews(err) {
 				g.log.Warnf("Nothing is behind the portal at %d %d %d: %v", at.Pos.X, at.Pos.Y, at.Pos.Z, err)
 			}
+			if e != nil && err == nil {
+				leadsNowhere(e)
+			}
 			if e != nil && x.last+leftPortal >= g.thisTick() {
 				g.refuse(e, err)
 			}
@@ -309,9 +315,6 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 
 // admits asks plugins before a portal takes somebody, or something, away.
 func (g *Game) admits(e *entity.Entity, way *plugapi.Passage, cause string) bool {
-	if g.encounters.Stays(e) {
-		return false
-	}
 	if g.api == nil {
 		return true
 	}
@@ -705,6 +708,7 @@ func (g *Game) throughGateway(e *entity.Entity, at blocks.Place, stay func()) {
 	exit, _ := v.([]int32)
 	if len(exit) != 3 {
 		if at.Level.Dim.Key != theEnd {
+			leadsNowhere(e)
 			stay()
 			return
 		}

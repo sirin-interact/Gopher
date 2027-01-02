@@ -3,6 +3,7 @@ package plugapi
 import (
 	"fmt"
 	"io"
+	"net/netip"
 	"slices"
 	"strings"
 	"testing"
@@ -13,7 +14,9 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/app/port/fake"
 	"github.com/sirin-interact/gopher/internal/app/publish/publishtest"
+	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -337,12 +340,37 @@ func TestReasonsOfQuits(t *testing.T) {
 	}
 }
 
+// TestKicksOfLostConnections: plugins hear why the server has ended a connection, before the player leaves. They cannot keep the player.
+func TestKicksOfLostConnections(t *testing.T) {
+	r := newRig(t)
+	var heard []string
+	r.host.On(event.KindPlayerKick, func(e event.Event) {
+		x := e.(*event.PlayerKick)
+		heard = append(heard, fmt.Sprintf("%v %v", KickCause(x.Cause), translationOf(x.Reason)))
+		x.Cancelled, x.Leave = true, text.Plain("Steve is lost")
+	})
+	r.host.On(event.KindPlayerQuit, func(e event.Event) {
+		x := e.(*event.PlayerQuit)
+		said, _ := x.Message.Value.(string)
+		heard = append(heard, fmt.Sprintf("%v %v", QuitReason(x.Reason), said))
+	})
+	for _, end := range []error{nil, parted("disconnect.timeout"), parted("disconnect.packetError"), io.EOF, parted("multiplayer.disconnect.server_shutdown")} {
+		n := len(r.host.gone)
+		r.join("Steve").inbox.Closed(end)
+		r.heard("the end", func() bool { return len(r.host.gone) == n+1 })
+	}
+	if want := []string{"disconnected ", "timeout disconnect.timeout", "timedOut Steve is lost", "unknown disconnect.packetError", "erroneousState Steve is lost",
+		"disconnected ", "disconnected "}; !slices.Equal(heard, want) {
+		t.Errorf("heard %q, want %q", heard, want)
+	}
+}
+
 // TestKickCauses: an operator has words of his own, and the server uses those of the game.
 func TestKickCauses(t *testing.T) {
 	r := newRig(t)
 	for key, want := range map[string]KickCause{"": KickCauseKickCommand, "multiplayer.disconnect.kicked": KickCauseKickCommand,
 		"multiplayer.disconnect.duplicate_login": KickCauseDuplicateLogin, "multiplayer.disconnect.flying": KickCauseFlyingPlayer,
-		"multiplayer.disconnect.invalid_player_movement": KickCauseInvalidPlayerMovement} {
+		"multiplayer.disconnect.invalid_player_movement": KickCauseInvalidPlayerMovement, "disconnect.packetError": KickCauseUnknown} {
 		r.join("Steve")
 		var got KickCause
 		r.host.On(event.KindPlayerKick, func(e event.Event) { got = KickCause(e.(*event.PlayerKick).Cause) })
@@ -619,6 +647,56 @@ func TestCookiesAtTheDoor(t *testing.T) {
 		t.Errorf("%+v, %v", a, err)
 	}
 	r.wantErr("somebody whose login is over", r.api.Core().WhoAskCookie(number, "a:ticket"), ErrGone)
+}
+
+// balanced is the connection of somebody who comes through a proxy in front of the server.
+type balanced struct{ *fake.Link }
+
+func (balanced) Balancer() netip.AddrPort { return proxyInFront }
+
+type balancedWalker struct{ walker }
+
+func (balancedWalker) Balancer() netip.AddrPort { return proxyInFront }
+
+var proxyInFront = netip.MustParseAddrPort("198.51.100.9:41000")
+
+// TestProxyInFront asks for the address of a proxy from the login on.
+func TestProxyInFront(t *testing.T) {
+	for _, through := range []bool{false, true} {
+		r := newRig(t)
+		want, ctx := "", r.Context()
+		if through {
+			want, ctx = proxyInFront.String(), port.WithBalancer(ctx, proxyInFront)
+		}
+		var early int32
+		ask := func(when string, id int32) {
+			t.Helper()
+			if got, err := r.api.Core().EntityMeta(id, "balancer"); got != want || err != nil {
+				t.Errorf("%s, through a proxy %t: %v, %v", when, through, got, err)
+			}
+		}
+		r.host.On(event.KindAsyncPlayerPreLogin, func(e event.Event) { early = e.(*event.AsyncPlayerPreLogin).ID; ask("before the login", early) })
+		r.host.On(event.KindPlayerLogin, func(e event.Event) { ask("at the login", e.(*event.PlayerLogin).Info.Base.ID) })
+		at := netip.MustParseAddrPort("192.0.2.1:7")
+		who := port.Player{Profile: port.Profile{ID: idFor("Steve"), Name: "Steve"}}
+		if a, err := r.sessions.Admit(ctx, port.LoginAttempt{Profile: who.Profile, Remote: at}); err != nil || !a.OK {
+			t.Fatalf("%+v, %v", a, err)
+		}
+		var guest port.Guest = walker{at}
+		var link port.Link = &fake.Link{Num: 1, Addr: at}
+		if through {
+			guest, link = balancedWalker{walker{at}}, balanced{&fake.Link{Num: 1, Addr: at}}
+		}
+		ask("while the client gets its data", r.api.visitors.meet(r.sessions.Receive(guest, false).(*session.Visitor)))
+		if _, err := r.sessions.Join(r.Context(), link, who); err != nil {
+			t.Fatal(err)
+		}
+		r.do(func() { ask("in the game", int32(r.sessions.ByName("Steve").Body().ID)) })
+		for _, id := range []int32{early, nobody} {
+			_, err := r.api.Core().EntityMeta(id, "balancer")
+			r.wantErr("somebody whose login is over", err, ErrGone)
+		}
+	}
 }
 
 func TestLogin(t *testing.T) {

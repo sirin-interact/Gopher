@@ -27,8 +27,9 @@ func opening(kind WindowKind) func(*level, pos, state, *Click) result {
 	}
 }
 
+// Measured: a cat that sits on an ender chest does not keep it shut.
 func useEnderChest(l *level, p pos, s state, c *Click) result {
-	if !l.lidBlocked(p) {
+	if !l.b.table.Any(l.get(block.Next(p, geom.Up)), registry.Conducts) {
 		c.By.Open(l.place(p, s), Window{Kind: EnderChest})
 	}
 	return done

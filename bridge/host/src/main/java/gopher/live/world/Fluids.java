@@ -1,5 +1,7 @@
 package gopher.live.world;
 
+import gopher.boot.HostContext;
+import gopher.value.block.FluidStates;
 import gopher.value.nbt.Compound;
 import io.papermc.paper.block.fluid.FluidData;
 import io.papermc.paper.block.fluid.type.FallingFluidData;
@@ -15,8 +17,23 @@ import org.bukkit.util.Vector;
 public final class Fluids {
     private Fluids() {}
 
+    private static volatile FluidStates states;
+
     public static FluidData getFluidData(HostWorld self, int x, int y, int z) {
-        Compound about = look(self, x, y, z, "");
+        return of(look(self, x, y, z, ""));
+    }
+
+    /** The one in a block that is not in a world yet. */
+    public static FluidData of(int state) {
+        FluidStates known = states;
+        if (known == null) {
+            known = new FluidStates(HostContext.current().pack());
+            states = known;
+        }
+        return of(known.in(state));
+    }
+
+    private static FluidData of(Compound about) {
         return about.flag("source", false) ? new Falling(about)
                 : about.integer("level", 0) > 0 ? new Flowing(about) : new State(about);
     }

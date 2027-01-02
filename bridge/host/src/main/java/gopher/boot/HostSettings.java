@@ -2,6 +2,7 @@ package gopher.boot;
 
 import java.util.List;
 import java.util.Set;
+import org.bukkit.Warning;
 
 /** What the operator has set for plugins. The core reads the configuration and hands these over as system properties. */
 public final class HostSettings {
@@ -32,6 +33,10 @@ public final class HostSettings {
             List.of(System.getProperty("gopher.commands.core", "").split(",")));
     /** Whether the message about a player who leaves has the name that plugins gave. */
     public static final boolean QUIT_DISPLAYED = Boolean.getBoolean("gopher.quit.displayed");
+
+    /** Whether plugins shall warn of what is deprecated. */
+    public static final Warning.WarningState DEPRECATED =
+            Warning.WarningState.valueOf(System.getProperty("gopher.warnings.deprecated", "DEFAULT"));
 
     private HostSettings() {}
 }

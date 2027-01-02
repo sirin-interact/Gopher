@@ -1,0 +1,84 @@
+# Written by scene_golden.py from a recording of Paper 26.4.1. See TestPlayed.
+scene deep_snow_0 60
+set 2 1 2 2 1 2 snow[layers=1]
+set 2 8 2 2 8 2 glass
+set 2 9 2 2 9 2 sand
+set 5 1 2 5 1 2 snow[layers=2]
+set 5 8 2 5 8 2 glass
+set 5 9 2 5 9 2 sand
+set 8 1 2 8 1 2 snow[layers=3]
+set 8 8 2 8 8 2 glass
+set 8 9 2 8 9 2 sand
+set 11 1 2 11 1 2 snow[layers=4]
+set 11 8 2 11 8 2 glass
+set 11 9 2 11 9 2 sand
+set 2 1 5 2 1 5 snow[layers=5]
+set 2 8 5 2 8 5 glass
+set 2 9 5 2 9 5 sand
+set 5 1 5 5 1 5 snow[layers=6]
+set 5 8 5 5 8 5 glass
+set 5 9 5 5 9 5 sand
+set 8 1 5 8 1 5 snow[layers=7]
+set 8 8 5 8 8 5 glass
+set 8 9 5 8 9 5 sand
+set 11 1 5 11 1 5 snow[layers=8]
+set 11 8 5 11 8 5 glass
+set 11 9 5 11 9 5 sand
+set 2 1 8 2 1 8 snow[layers=1]
+set 2 8 8 2 8 8 glass
+set 5 1 8 5 1 8 snow[layers=2]
+set 5 8 8 5 8 8 glass
+set 8 1 8 8 1 8 snow[layers=3]
+set 8 8 8 8 8 8 glass
+set 11 1 8 11 1 8 snow[layers=4]
+set 11 8 8 11 8 8 glass
+set 2 1 11 2 1 11 snow[layers=5]
+set 2 8 11 2 8 11 glass
+set 5 1 11 5 1 11 snow[layers=6]
+set 5 8 11 5 8 11 glass
+set 8 1 11 8 1 11 snow[layers=7]
+set 8 8 11 8 8 11 glass
+set 11 1 11 11 1 11 snow[layers=8]
+set 11 8 11 11 8 11 glass
+at 0
+set 2 8 2 2 8 2 air
+set 5 8 2 5 8 2 air
+set 8 8 2 8 8 2 air
+set 11 8 2 11 8 2 air
+set 2 8 5 2 8 5 air
+set 5 8 5 5 8 5 air
+set 8 8 5 8 8 5 air
+set 11 8 5 11 8 5 air
+set 2 8 8 2 8 8 air
+set 5 8 8 5 8 8 air
+set 8 8 8 8 8 8 air
+set 11 8 8 11 8 8 air
+set 2 8 11 2 8 11 air
+set 5 8 11 5 8 11 air
+set 8 8 11 8 8 11 air
+set 11 8 11 11 8 11 air
+is 0 2 8 2 2 8 2 air
+is 0 5 8 2 5 8 2 air
+is 0 8 8 2 8 8 2 air
+is 0 11 8 2 11 8 2 air
+is 0 2 8 5 2 8 5 air
+is 0 5 8 5 5 8 5 air
+is 0 8 8 5 8 8 5 air
+is 0 11 8 5 11 8 5 air
+is 0 2 8 8 2 8 8 air
+is 0 5 8 8 5 8 8 air
+is 0 8 8 8 8 8 8 air
+is 0 11 8 8 11 8 8 air
+is 0 2 8 11 2 8 11 air
+is 0 5 8 11 5 8 11 air
+is 0 8 8 11 8 8 11 air
+is 0 11 8 11 11 8 11 air
+is 2 2 9 2 2 9 2 air
+is 2 5 9 2 5 9 2 air
+is 2 8 9 2 8 9 2 air
+is 2 11 9 2 11 9 2 air
+is 2 2 9 5 2 9 5 air
+is 2 5 9 5 5 9 5 air
+is 2 8 9 5 8 9 5 air
+is 2 11 9 5 11 9 5 air
+is 22 2 1 2 2 1 2 sand

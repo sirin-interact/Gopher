@@ -33,6 +33,9 @@ func TestPlain(t *testing.T) {
 		`{translate:"swap",with:[{text:"1"},{translate:"same"}]}`: "text before 1", `{translate:"percent",with:[5]}`: "100% %d of 5",
 		`{translate:"old.name"}`: "old.name", `{translate:"gone"}`: "gone", `{translate:"none",fallback:"%s!",with:["a"]}`: "a!",
 		`{translate:"new.name",with:[1.5d,2L]}`: "1.5 made 2", `{text:"",extra:[{"":"x"},{"":3}]}`: "x3",
+		`{player:"Bob"}`: "[Bob head]", `{player:{name:"Bob"}}`: "[Bob head]", `{player:{}}`: "[unknown player head]",
+		`{player:"Bob",sprite:"block/stone"}`: "[block/stone]", `{sprite:"item/apple",atlas:"minecraft:items"}`: "[item/apple@items]",
+		`{player:"Bob",fallback:{text:"a face"}}`: "a face", `{fallback:"alone"}`: "",
 		`{keybind:"key.jump"}`: "key.jump", `{selector:"@a"}`: "@a", `{nbt:"Items",entity:"@s"}`: "", `{score:{name:"Bob",objective:"x"}}`: "", `{}`: "",
 		`{translate:"%5$s%99999999999999999999$s%",fallback:"%5$s%99999999999999999999$s%",with:["a"]}`: "%",
 	} {

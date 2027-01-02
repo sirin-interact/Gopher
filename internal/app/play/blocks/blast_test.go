@@ -1,6 +1,7 @@
 package blocks
 
 import (
+	"fmt"
 	"math"
 	"math/rand/v2"
 	"slices"
@@ -116,6 +117,28 @@ func TestSuspiciousBlocksBreakWhenTheyLand(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// On Paper 26.4.1 a falling block takes the place of one layer of snow. In deeper snow it breaks into its item, and the snow stays.
+func TestFallingBlocksInSnow(t *testing.T) {
+	for _, what := range []string{"sand", "anvil"} {
+		for layers := 1; layers <= 8; layers++ {
+			s := newScene(t).floor()
+			snow, at := fmt.Sprintf("snow[layers=%d]", layers), p3(0, 1, 0)
+			s.raw(at, snow)
+			s.put(p3(0, 3, 0), what) // from so low that an anvil stays whole
+			s.run(40)
+			items := int32(1)
+			if layers == 1 {
+				snow, items = what, 0
+			}
+			s.expect(at, snow)
+			s.expect(p3(0, 2, 0), "air")
+			if got := s.crowd.dropped[what]; got != items {
+				t.Errorf("%s in %d layers of snow leaves %d items, want %d", what, layers, got, items)
+			}
+		}
 	}
 }
 

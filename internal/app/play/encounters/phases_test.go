@@ -256,6 +256,27 @@ func TestDragonsElsewhere(t *testing.T) {
 	})
 }
 
+// A plugin chooses where a dragon lands.
+func TestDragonsLandForPlugins(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		b.rules["minecraft:mob_griefing"] = 0
+		there := at(20.5, 64, 0.5)
+		e := b.summon("ender_dragon", at(40.5, 80, 0.5), "{DragonPhase:0}")
+		if b.s.SetPodium(e, &there); *b.s.Podium(e) != there {
+			b.t.Fatalf("it lands at %v", b.s.Podium(e))
+		}
+		b.s.setDragonPhase(e, dragonLands)
+		b.until("it has landed", dragonGivesUp, func() bool { return dragonPhase(e) == dragonLooks })
+		if apart(e.Body.Pos, there) >= dragonTouches {
+			b.t.Errorf("it is at %v", e.Body.Pos)
+		}
+		cow := b.summon("cow", at(0.5, 64, 0.5), "{}")
+		if !b.s.SetPodium(e, nil) || b.s.Podium(e) != nil || b.s.SetPodium(cow, &there) || b.s.Limbs(cow) != nil || len(b.s.Limbs(e)) != len(dragonLimbs) {
+			b.t.Error("a podium stays, or a cow has one")
+		}
+	})
+}
+
 // Where nothing runs a dragon waits.
 func TestDragonsWaitForTheirLand(t *testing.T) {
 	eachDragonLand(t, func(b *lab) {

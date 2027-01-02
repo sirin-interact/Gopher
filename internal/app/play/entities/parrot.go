@@ -5,6 +5,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -40,6 +41,7 @@ const (
 	parrotStays    = 100 // ticks before it lands on a shoulder again
 	parrotHelps    = 12.0
 	parrotAlarm    = 100 // ticks after a hit on its owner in which it does not sit down
+	parrotMusic    = 3   // blocks to a jukebox
 )
 
 // Parrot is what only parrots have.
@@ -47,6 +49,9 @@ type Parrot struct {
 	Tame
 	seat          // while its owner is not in the level
 	flown float64 // blocks since it has flapped
+
+	music  geom.BlockPos // the jukebox to which it dances
+	dances bool
 }
 
 func parrotKind() *species {
@@ -318,6 +323,9 @@ func parrotActs(t *thought) {
 	x, d, mimics := t.m.Nature.(*Parrot), &t.m.mind.dice, &t.w.s.mimics
 	x.adopts(t)
 	x.minds(t)
+	if x.dances {
+		t.plan(deed{do: parrotListens})
+	}
 	if t.w.room.difficulty == peaceful || len(mimics.all) == 0 {
 		return
 	}
@@ -328,6 +336,21 @@ func parrotActs(t *thought) {
 	} else if d.below(parrotMistakes) == 0 {
 		t.plan(deed{do: parrotSays, name: mimics.all[d.below(int32(len(mimics.all)))], n: 1})
 	}
+}
+
+// HearSong lets the parrots around a jukebox dance that begins a song. Those who come later do not.
+func (s *Entities) HearSong(l *tick.Level, at geom.BlockPos) {
+	s.rooms[l.Index].ents.InBox(entity.Grow(entity.Size{Width: 1, Height: 1}.At(middle(at)), parrotMusic, parrotMusic, parrotMusic), func(e *entity.Entity) bool {
+		if x, ok := natureIn[*Parrot](e); ok && between(middle(at), e.Body.Pos) <= parrotMusic*parrotMusic {
+			x.music, x.dances = at, true
+		}
+		return true
+	})
+}
+
+// parrotListens stops the dance when the music is over or too far away.
+func parrotListens(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	m.Nature.(*Parrot).dances, _ = s.ParrotDances(e)
 }
 
 func parrotSays(s *Entities, e *entity.Entity, _ *Mob, d *deed) {

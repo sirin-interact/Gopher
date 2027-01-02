@@ -80,7 +80,7 @@ func (randomTicks) Name() string { return "random ticks" }
 
 func (r randomTicks) Regions(_ *tick.Tick, dst []tick.RegionKey) []tick.RegionKey {
 	for _, l := range r.b.levels {
-		if l == nil || l.settings.Still {
+		if l == nil || l.settings.Still || l.world.Fixed {
 			continue
 		}
 		if l.speed = min(max(l.rule("minecraft:random_tick_speed"), 0), mostRandom); l.speed == 0 && !l.stormy() {

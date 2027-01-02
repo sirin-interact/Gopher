@@ -579,6 +579,14 @@ func TestSlowTicksAreSkippedAndReported(t *testing.T) {
 	if n := len(e.testLog.lines); n != 1 {
 		t.Errorf("%d warnings within 15 seconds", n)
 	}
+	e.quiet, e.testLog.lines = true, nil
+	now += time.Minute
+	for range 10 {
+		tick(1050 * time.Millisecond)
+	}
+	if log := e.testLog.lines; len(log) != 0 {
+		t.Errorf("the owner does not want to hear of it: %q", log)
+	}
 }
 
 func TestPluginsHearOfTheEndOfATick(t *testing.T) {

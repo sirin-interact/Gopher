@@ -123,6 +123,34 @@ func TestPickupRules(t *testing.T) {
 	}
 }
 
+// secretive lets one item vanish that somebody takes.
+type secretive struct {
+	Quiet
+	b   *lab
+	one *entity.Entity
+}
+
+func (x *secretive) Picking(_, it *entity.Entity, _ int32) bool {
+	x.b.TakeUnseen(it, it == x.one)
+	return true
+}
+
+func TestItemsVanishUnseen(t *testing.T) {
+	b := newLab(t, nil)
+	floor(b)
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	b.env.Listener = &secretive{b: b, one: b.drop("stone", 5, 1, 64, 1)}
+	b.pass(1)
+	if m, _ := last[*out.Pickup](b.audience.watchers); m != nil || p.Inventory.Get(0).Count != 5 {
+		t.Errorf("clients heard %+v, and the player has %d stones", m, p.Inventory.Get(0).Count)
+	}
+	seen := b.drop("stone", 2, 1, 64, 1)
+	b.pass(1)
+	if m, _ := last[*out.Pickup](b.audience.watchers); m == nil || m.Item != int32(seen.ID) {
+		t.Errorf("clients heard %+v of the next item", m)
+	}
+}
+
 func TestFullInventory(t *testing.T) {
 	b := newLab(t, nil)
 	floor(b)

@@ -205,6 +205,7 @@ func TestMessagesWithPlugins(t *testing.T) {
 	oldestAndNewest(t, func(t *testing.T, k *kit) {
 		dir := k.pluginFolder(t, "spawn-protection=5\n", jar)
 		for name, text := range map[string]string{
+			"bukkit.yml":              "settings:\n  deprecated-verbose: true\n",
 			"spigot.yml":              "messages:\n  unknown-command: '&cWhat is that?'\n",
 			"config/paper-global.yml": "messages:\n  no-permission: <red>Not for you\n",
 			"help.yml":                "general-topics:\n  Rules:\n    shortText: What we want\n    fullText: Be nice to everybody\n",
@@ -217,6 +218,9 @@ func TestMessagesWithPlugins(t *testing.T) {
 			}
 		}
 		r := k.start(t, dir)
+		if !strings.Contains(r.output(), "CHECK warnings=ON") {
+			t.Error("plugins do not hear that the owner wants warnings of what is deprecated")
+		}
 		r.command("setworldspawn 0 -60 0")
 		alice, bob := r.join(client.Options{Name: "Alice"}), r.join(client.Options{Name: "Bob"})
 		alice.runs("nonsense")

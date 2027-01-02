@@ -97,9 +97,8 @@ public final class WorldSettings {
         self.field(VOID_DEPTH, 0 - offset);
     }
 
-    /** The core sends chunks as far as they are loaded for players. */
     public static void setSendViewDistance(HostWorld self, int distance) {
-        self.setViewDistance(distance);
+        self.field("sendViewDistance", distance);
     }
 
     @SuppressWarnings("unchecked")

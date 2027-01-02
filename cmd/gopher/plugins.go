@@ -169,6 +169,9 @@ func (s *site) hostFlags() []string {
 	if !c.SuggestPlayers {
 		flags = append(flags, "-Dgopher.commands.players=false")
 	}
+	if c.Deprecated != "DEFAULT" {
+		flags = append(flags, "-Dgopher.warnings.deprecated="+c.Deprecated)
+	}
 	if c.QuitAsDisplayed {
 		flags = append(flags, "-Dgopher.quit.displayed=true")
 	}

@@ -380,8 +380,13 @@ func (l *level) tallSeagrass(p pos, _ state) []Change {
 	return l.bothHalves(p, next)
 }
 
+// pickleStands: on all that reaches up to the pickle somewhere, and on the lower blocks that hold things like a full one, such as soul sand, mud, honey
+// and eight layers of snow. Measured on 30 grounds on Paper 26.4.1: farmland, dirt paths, chests, slabs and cactus are too low.
 func pickleStands(l *level, p pos, _ state) bool {
 	under := l.get(block.Next(p, geom.Down))
+	if l.b.table.Sturdy(under, geom.Up, block.Full) {
+		return true
+	}
 	for _, b := range l.b.table.Walls(under) {
 		if b.Max.Y >= 1 {
 			return true

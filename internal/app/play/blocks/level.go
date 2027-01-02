@@ -228,18 +228,25 @@ func (l *level) put(p pos, s state, how change, depth int, bring func()) bool {
 	if l.noises() {
 		l.tellChange(p, old, s, before, after)
 	}
+	quiet := (how&notify != 0 || how&rigid == 0) && l.quiet(p)
 	if how&notify != 0 {
-		l.around(p, before.id, noFace)
+		if !quiet {
+			l.around(p, before.id, noFace)
+		}
 		if t.Any(old, registry.AnalogOutput) || t.Any(s, registry.AnalogOutput) {
 			l.measured(p, after.id)
+			quiet = false // a comparator may have changed what is around
 		}
 	}
 	if how&rigid == 0 && depth > 0 {
 		how &^= notify
 		if before.diagonal != nil {
 			before.diagonal(l, p, old, how, depth-1)
+			quiet = false
 		}
-		l.reshapeAround(p, s, how, depth-1)
+		if !quiet {
+			l.reshapeAround(p, s, how, depth-1)
+		}
 		if after.diagonal != nil {
 			after.diagonal(l, p, s, how, depth-1)
 		}
