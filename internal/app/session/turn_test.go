@@ -462,24 +462,24 @@ func TestChunksThatRunForOnePlayer(t *testing.T) {
 	r := newRig(t, nil)
 	c := r.ready("Steve")
 	for _, x := range []struct {
-		what  string
-		do    func()
-		alive int32
+		what         string
+		do           func()
+		alive, spawn int32
 	}{
-		{"as in the level", func() {}, 0},
-		{"a client that wants to see less", func() { c.push(in.Settings{ViewDistance: 2}) }, 0},
-		{"a plugin that keeps more alive than the level shows", func() { c.SetSimulation(6) }, 4},
-		{"a plugin that lets the player see more, too", func() { c.SetView(8) }, 6},
-		{"a plugin that only lets the player see less", func() { c.SetSimulation(0); c.SetView(3) }, 3},
-		{"new settings for all", func() { r.Change(func(s *Settings) { s.Simulation = 2 }) }, 2},
-		{"as in the level again", func() { c.SetView(0) }, 0},
+		{"as in the level", func() {}, 0, 0},
+		{"a client that wants to see less", func() { c.push(in.Settings{ViewDistance: 2}) }, 0, 0},
+		{"a plugin that keeps more alive than the level shows", func() { c.SetSimulation(6) }, 4, 3},
+		{"a plugin that lets the player see more, too", func() { c.SetView(8) }, 6, 6},
+		{"a plugin that only lets the player see less", func() { c.SetSimulation(0); c.SetView(3) }, 3, 2},
+		{"new settings for all", func() { r.Change(func(s *Settings) { s.Simulation = 2 }) }, 2, 2},
+		{"as in the level again", func() { c.SetView(0) }, 0, 0},
 	} {
 		x.do()
 		if r.step(); r.tickets.alive != x.alive {
 			t.Errorf("%s: %d chunks, want %d", x.what, r.tickets.alive, x.alive)
 		}
-		if x.alive != 0 && c.Runs() != x.alive {
-			t.Errorf("%s: %d chunks run, want %d", x.what, c.Runs(), x.alive)
+		if all, spawn := c.Runs(); x.alive != 0 && (all != x.alive || spawn != x.spawn) {
+			t.Errorf("%s: %d chunks run and mobs appear in %d, want %d and %d", x.what, all, spawn, x.alive, x.spawn)
 		}
 	}
 }

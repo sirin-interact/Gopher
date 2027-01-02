@@ -61,10 +61,10 @@ func TestChunksThatRunAroundSomebody(t *testing.T) {
 	r := start(t, newDisk(testData()), nil)
 	p := r.join("Alice").person()
 	r.do(func() {
-		for _, x := range [][3]int32{{7, 3, 3}, {4, 9, 4}} {
+		for _, x := range [][4]int32{{7, 3, 3, 3}, {4, 9, 4, 3}} {
 			r.sessions.SetReach(r.main().level, x[0], x[1])
-			if n := r.runsAround(p.body); n != x[2] {
-				t.Errorf("%d chunks with a view of %d and a simulation of %d", n, x[0], x[1])
+			if all, spawn := r.runsAround(p.body); all != x[2] || spawn != x[3] {
+				t.Errorf("%d chunks run and mobs appear in %d with a view of %d and a simulation of %d", all, spawn, x[0], x[1])
 			}
 		}
 	})
