@@ -170,7 +170,7 @@ type Entities struct {
 	visits    visits
 	smith     smith
 	mimics    mimicry
-	strained  [2]bool // which sounds of crossbows that mobs load have been heard
+	strained  [2]bool // which sounds of crossbows that somebody draws have been heard
 	lore      []batch
 	says      environmentRules
 	env       Env
