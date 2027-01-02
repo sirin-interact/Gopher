@@ -13,6 +13,9 @@ import (
 
 const romaHome = "roma"
 
+// Roma is the Source of a Java that is this program.
+const Roma = "roma"
+
 // roma returns a Java that is this program.
 func (p *Provisioner) roma(java Java) (Java, error) {
 	self, err := os.Executable()
@@ -42,7 +45,7 @@ func (p *Provisioner) roma(java Java) (Java, error) {
 	if err := sameProgram(self, program); err != nil {
 		return Java{}, err
 	}
-	java.Path, java.Source = program, "roma"
+	java.Path, java.Source = program, Roma
 	return java, nil
 }
 

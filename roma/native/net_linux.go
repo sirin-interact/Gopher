@@ -751,7 +751,7 @@ func forkAndExec(t *vm.Thread, a vm.Args) uint64 {
 	}
 	prog := text(a.Ref(3))
 	args := append([]string{prog}, block(a.Ref(4))...)
-	env := os.Environ()
+	env := environment(t.VM)
 	if a.Ref(6) != 0 {
 		env = append([]string{}, block(a.Ref(6))...)
 	}

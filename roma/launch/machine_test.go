@@ -56,7 +56,7 @@ func startHang(t *testing.T, options []string, names ...string) (*Machine, *cons
 		t.Fatal(err)
 	}
 	out := &console{}
-	x, err := Start(append(append(append([]string{}, options...), "-Xmx256m", "-cp", dir, "Hang"), names...), out, out)
+	x, err := Start(Config{Args: append(append(append([]string{}, options...), "-Xmx256m", "-cp", dir, "Hang"), names...), Stdout: out, Stderr: out})
 	if err != nil {
 		t.Fatal(err)
 	}

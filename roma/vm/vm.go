@@ -20,7 +20,10 @@ type Options struct {
 	Properties [][2]string // -D, in order
 	Arguments  []string    // options of the command line, as management beans show them
 	MaxHeap    int64
-	Processors int // what the program is told, 0 for what there is
+	Processors int       // what the program is told, 0 for what there is
+	Inside     bool      // the VM runs in a program that goes on without it, so nothing of the process may change
+	Env        []string  // the environment that the program sees, nil for that of the process
+	Stdin      io.Reader // nil for that of the process
 	Stdout     io.Writer
 	Stderr     io.Writer
 	Stress     bool              // collect all the time

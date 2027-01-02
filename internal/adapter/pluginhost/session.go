@@ -16,7 +16,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/platform/clock"
-	"github.com/sirin-interact/gopher/internal/platform/proc"
 	"github.com/sirin-interact/gopher/internal/platform/shm"
 )
 
@@ -52,7 +51,7 @@ func hungUp(err error) error {
 type session struct {
 	region *ring.Region
 	mem    *shm.Region
-	child  *proc.Process // nil in tests that play the host themselves
+	child  child // nil in tests that play the host themselves
 	doors  [ring.Channels]net.Conn
 	table  *msg.Table
 	loop   Loop

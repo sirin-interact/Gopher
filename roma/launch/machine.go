@@ -4,6 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -17,10 +20,13 @@ type Machine struct {
 	VM *vm.VM
 
 	done chan struct{}
+	in   io.Closer
 	once sync.Once
 	code int
 	err  error
-	left Left
+
+	killed bool
+	left   Left
 }
 
 // Left is what a VM could not give back at its end.
@@ -29,25 +35,46 @@ type Left struct {
 	Files   int // that were still open, and are closed now
 }
 
-var errExit = errors.New("the program has ended")
+var (
+	errExit   = errors.New("the program has ended")
+	errKilled = errors.New("killed on request")
+)
 
 // patience is how long the threads of a VM may take to end.
 const patience = 5 * time.Second
 
-// Start begins to run what the program java would with these arguments.
-func Start(args []string, stdout, stderr io.Writer) (*Machine, error) {
-	c, err := Parse(args)
+// Config says what the program sees instead of what belongs to the process.
+type Config struct {
+	Args           []string // of the program java
+	Home           string   // the JDK whose class library it uses. Empty looks for one
+	Env            []string
+	Stdin          io.ReadCloser // closed at the end, so that nobody waits in it
+	Stdout, Stderr io.Writer
+}
+
+// Start begins to run what the program java would.
+func Start(o Config) (*Machine, error) {
+	c, err := Parse(o.Args)
 	if err != nil {
 		return nil, err
 	}
 	if c.Main == "" {
 		return nil, errors.New("no class to run")
 	}
+	if o.Home != "" {
+		if b, err := os.ReadFile(filepath.Join(o.Home, "lib", "jdk")); err == nil { // the name of another home
+			o.Home = strings.TrimSpace(string(b))
+		}
+		c.Modules = filepath.Join(o.Home, "lib", "modules")
+	}
 	if err := c.findLibrary(); err != nil {
 		return nil, err
 	}
-	c.Stdout, c.Stderr = stdout, stderr
+	c.Inside, c.Env, c.Stdout, c.Stderr = true, o.Env, o.Stdout, o.Stderr
 	x := &Machine{done: make(chan struct{})}
+	if o.Stdin != nil {
+		c.Stdin, x.in = o.Stdin, o.Stdin
+	}
 	c.Exit = func(code int) { x.end(code, errExit) }
 	if x.VM, err = vm.New(c.Options); err != nil {
 		return nil, err
@@ -71,7 +98,10 @@ func (x *Machine) end(code int, why error) {
 }
 
 // Kill ends the VM whatever it does. Done tells when that is over.
-func (x *Machine) Kill() { x.end(137, errors.New("killed on request")) }
+func (x *Machine) Kill() { x.end(137, errKilled) }
+
+// Killed reports after Done whether Kill has ended the VM, and not the program itself.
+func (x *Machine) Killed() bool { return x.killed }
 
 // Done is closed when nothing of the VM runs any more.
 func (x *Machine) Done() <-chan struct{} { return x.done }
@@ -87,8 +117,13 @@ func (x *Machine) bury() {
 	defer close(x.done)
 	<-x.VM.Killing()
 	native.Wake(x.VM)
+	if x.in != nil {
+		x.in.Close()
+	}
 	x.left.Threads = x.VM.Await(patience)
-	if why := x.VM.Reason(); why != errExit {
+	why := x.VM.Reason()
+	x.killed = why == errKilled
+	if why != errExit {
 		if x.err = why; x.code == 0 {
 			x.code = 134
 		}

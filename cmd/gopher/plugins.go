@@ -109,7 +109,7 @@ func (s *site) prepareHost(ctx context.Context, packed <-chan struct{}) error {
 	if err := os.WriteFile(filepath.Join(hostDir, serverList), []byte(strings.Join(jars, "\n")), 0o644); err != nil {
 		return fmt.Errorf("unpack the plugin host: %w", err)
 	}
-	s.host.SetProgram(java.Path, jar)
+	s.host.SetProgram(java.Path, jar, java.Source == provision.Roma)
 	s.early = s.hasBootstrappers()
 	return nil
 }

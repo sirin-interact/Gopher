@@ -316,9 +316,16 @@ func vmProperties(t *vm.Thread, _ vm.Args) uint64 {
 	return uint64(a)
 }
 
+func environment(m *vm.VM) []string {
+	if m.Options.Env != nil {
+		return m.Options.Env
+	}
+	return os.Environ()
+}
+
 func environ(t *vm.Thread, _ vm.Args) uint64 {
 	var l []string
-	for _, e := range os.Environ() {
+	for _, e := range environment(t.VM) {
 		if k, v, ok := strings.Cut(e, "="); ok && k != "" {
 			l = append(l, k, v)
 		}

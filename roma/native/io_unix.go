@@ -257,7 +257,7 @@ func reason(err error) string {
 }
 
 func closeFD(t *vm.Thread, fd int) uint64 {
-	if fd < 0 {
+	if fd < 0 || fd < 3 && t.VM.Options.Inside {
 		return 0
 	}
 	if fd <= 2 { // nobody else may get these numbers
@@ -336,6 +336,13 @@ func readFD(t *vm.Thread, fd int, b []byte) (n int, err error) {
 	if fd < 0 {
 		t.Throw("java/io/IOException", "Stream Closed")
 		return 0, unix.EBADF
+	}
+	if in := t.VM.Options.Stdin; fd == 0 && in != nil {
+		t.Block(func() { n, err = in.Read(b) })
+		if n > 0 || err == io.EOF {
+			err = nil
+		}
+		return n, err
 	}
 	untilReadable(t, fd)
 	t.Block(func() {

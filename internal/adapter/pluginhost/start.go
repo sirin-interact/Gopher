@@ -90,21 +90,7 @@ func (h *Host) start(ctx context.Context, b port.Boot) (s *session, err error) {
 	if err != nil {
 		return nil, err
 	}
-	files, worlds := mem.Files(), ""
-	if h.o.Worlds != nil {
-		worlds = fmt.Sprintf("%d:%d", firstFile+len(files), h.o.WorldsSize)
-		files = append(slices.Clip(files), h.o.Worlds)
-	}
-	child, err := proc.Start(proc.Command{
-		Path:     h.o.Java,
-		Args:     append(flags, h.arguments(b)...),
-		Env:      append(environment, envRegion+"="+mem.Name(), envDoor+"="+address, envToken+"="+hex.EncodeToString(token[:]), envWorlds+"="+worlds),
-		Dir:      b.Dir,
-		Stdout:   h.o.Output,
-		Stderr:   h.o.Output,
-		Files:    files,
-		OOMScore: hostOOMScore,
-	})
+	child, err := h.run(b, mem, append(flags, h.arguments(b)...), append(environment, envDoor+"="+address, envToken+"="+hex.EncodeToString(token[:])))
 	if err != nil {
 		return nil, err
 	}
@@ -134,6 +120,35 @@ func (h *Host) start(ctx context.Context, b port.Boot) (s *session, err error) {
 		h.o.Log.Warn("a file of the plugin host stays behind", "error", err)
 	}
 	return s, nil
+}
+
+// run starts the program of the host, which finds the memory that it shares with the core in its environment.
+func (h *Host) run(b port.Boot, mem *shm.Region, args, env []string) (child, error) {
+	files, worlds := mem.Files(), ""
+	if h.o.Inside {
+		if h.o.Worlds != nil {
+			worlds = fmt.Sprintf("%d:%d", h.o.Worlds.Fd(), h.o.WorldsSize)
+		}
+		name := mem.Name()
+		if len(files) > 0 {
+			name = fmt.Sprintf("/proc/self/fd/%d", files[0].Fd())
+		}
+		return startInside(filepath.Dir(filepath.Dir(h.o.Java)), b.Dir, args, append(env, envRegion+"="+name, envWorlds+"="+worlds), h.o.Output)
+	}
+	if h.o.Worlds != nil {
+		worlds = fmt.Sprintf("%d:%d", firstFile+len(files), h.o.WorldsSize)
+		files = append(slices.Clip(files), h.o.Worlds)
+	}
+	return proc.Start(proc.Command{
+		Path:     h.o.Java,
+		Args:     args,
+		Env:      append(env, envRegion+"="+mem.Name(), envWorlds+"="+worlds),
+		Dir:      b.Dir,
+		Stdout:   h.o.Output,
+		Stderr:   h.o.Output,
+		Files:    files,
+		OOMScore: hostOOMScore,
+	})
 }
 
 func (h *Host) arguments(b port.Boot) []string {
@@ -262,7 +277,7 @@ func (b *lobby) close() {
 }
 
 // connect waits for the channels that every host needs.
-func (b *lobby) connect(ctx context.Context, child *proc.Process) (doors [ring.Channels]net.Conn, err error) {
+func (b *lobby) connect(ctx context.Context, child child) (doors [ring.Channels]net.Conn, err error) {
 	defer func() {
 		if err != nil {
 			for _, c := range doors {

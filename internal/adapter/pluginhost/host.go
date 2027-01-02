@@ -46,6 +46,7 @@ type Options struct {
 	Java      string // the executable below the home directory of a JDK 25 or newer
 	ClassPath string
 	Main      string
+	Inside    bool   // run Roma in this process instead of Java, whose path only tells where the class library is
 	RunDir    string // emptied at every start, .gopher/run below the server directory when empty
 
 	Data      func(port.Boot) ([]byte, error)    // the version pack the host boots from
@@ -106,7 +107,9 @@ func (h *Host) Attach(g Game) {
 }
 
 // SetProgram names the executable and the class path when they were not known to New. It must come before the first Load.
-func (h *Host) SetProgram(java, classPath string) { h.o.Java, h.o.ClassPath = java, classPath }
+func (h *Host) SetProgram(java, classPath string, inside bool) {
+	h.o.Java, h.o.ClassPath, h.o.Inside = java, classPath, inside
+}
 
 // Wants may be called from any goroutine. After a loss it keeps its answers, so that Fire can refuse what plugins guarded.
 func (h *Host) Wants(k event.Kind) bool {
