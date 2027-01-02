@@ -41,6 +41,7 @@ func registerIO(m *vm.VM) {
 	registerDispatch(m)
 	registerMisc(m)
 	registerNIO(m)
+	registerProcess(m)
 }
 
 // winCall runs a call of the system that may wait while the collector does not wait for the thread.
@@ -1309,7 +1310,7 @@ func registerDispatch(m *vm.VM) {
 			t.VM.SetInt(a.Ref(0), t.VM.ClassOf(a.Ref(0)).FindField("fd", "I").Offset, a.Int(1))
 			return 0
 		},
-		i + "iovMax()I":    func(*vm.Thread, vm.Args) uint64 { return vm.Int(1<<31 - 1) },
+		i + "iovMax()I":    func(*vm.Thread, vm.Args) uint64 { return 16 },
 		i + "writevMax()J": func(*vm.Thread, vm.Args) uint64 { return vm.Long(1<<31 - 1) },
 		i + "makePipe(Z)J": func(t *vm.Thread, a vm.Args) uint64 {
 			var r, w windows.Handle

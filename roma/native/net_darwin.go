@@ -2,4 +2,4 @@ package native
 
 import "github.com/sirin-interact/gopher/roma/vm"
 
-func registerNet(*vm.VM) {}
+func registerNet(m *vm.VM) { registerAddresses(m) }

@@ -366,3 +366,9 @@ func libraryName(name string) string {
 	}
 	return "lib" + name + ".so"
 }
+
+// plainLibrary is the opposite.
+func plainLibrary(file string) string {
+	before, after, _ := strings.Cut(libraryName("|"), "|")
+	return strings.TrimSuffix(strings.TrimPrefix(file, before), after)
+}

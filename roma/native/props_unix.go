@@ -5,7 +5,6 @@ package native
 import (
 	"os"
 	"os/user"
-	"runtime"
 	"strings"
 
 	"golang.org/x/sys/unix"
@@ -28,12 +27,7 @@ func systemProperties(l map[int]string) (lang, country string) {
 	if unix.Uname(&u) == nil {
 		l[propOSVersion] = unix.ByteSliceToString(u.Release[:])
 	}
-	if runtime.GOOS == "darwin" {
-		l[propOS], l[propTmpdir] = "Mac OS X", os.TempDir()
-		if v, err := unix.Sysctl("kern.osproductversion"); err == nil {
-			l[propOSVersion] = v
-		}
-	}
+	adjust(l)
 	lang = "en"
 	for _, k := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
 		if v := os.Getenv(k); v != "" {
