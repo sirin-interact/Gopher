@@ -28,6 +28,7 @@ type species struct {
 	loud         float32
 	calls        int32   // ticks between two calls, at least
 	heels        float64 // pace on a lead, 0 for 1, below that it goes its own ways until the lead pulls
+	rejoins      float64 // pace at which a child goes back to a grown one between two runs from what has hurt it, 0 for never
 	worth        int32   // experience for whoever kills it
 	neck         float32 // degrees that its head may be away from its body on the move, 0 for the usual
 	firm         float32 // degrees up to which its body never follows its head, 0 for one that always does after a while

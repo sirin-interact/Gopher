@@ -543,6 +543,21 @@ func (s *scene) landing(x, y float64) float64 {
 	return y + d.Y
 }
 
+type nudged struct{ at []float64 }
+
+func (n *nudged) Budged(e *entity.Entity, _ *entity.Space) { n.at = append(n.at, e.Body.Pos.Y) }
+
+func TestPistonsTellWhomTheyMove(t *testing.T) {
+	s := newScene(t).floor()
+	s.put(p3(1, 1, 0), "piston[facing=up]")
+	mite, n := s.crowd.mite(1, 2), &nudged{}
+	mite.Logic = n
+	s.put(p3(0, 1, 0), "redstone_block")
+	if s.run(3); len(n.at) != 2 || math.Abs(n.at[1]-3.01) > 1e-6 {
+		t.Errorf("it heard of a push at %v", n.at)
+	}
+}
+
 func TestPistonPushesAsFarAsItReaches(t *testing.T) {
 	for _, c := range []struct {
 		block string
@@ -628,5 +643,60 @@ func TestRetractingPistonThrowsOutWhoIsInIt(t *testing.T) {
 		mite := s.crowd.mite(1, front+c.from)
 		s.put(p3(0, front-1, 0), "air")
 		s.path(fmt.Sprintf("from %v", c.from), func() float64 { return mite.Body.Pos.Y - front }, c.first, c.last, c.last)
+	}
+}
+
+func TestSlimeLaunchesWhoIsInIt(t *testing.T) {
+	s := newScene(t).floor()
+	s.put(p3(1, 1, 0), "piston[facing=up]")
+	s.put(p3(1, 2, 0), "slime_block")
+	over, in := s.crowd.mite(1, 3), s.crowd.mite(1, 2.5)
+	s.put(p3(0, 1, 0), "redstone_block")
+	if s.run(1); over.Body.Vel.Y != 1 || math.Abs(over.Body.Pos.Y-3.51) > 1e-6 {
+		t.Errorf("who stands on slime is at %v with a speed of %v", over.Body.Pos.Y, over.Body.Vel.Y)
+	}
+	if in.Body.Vel.Y != 1 || in.Body.Pos.Y != 2.5 {
+		t.Errorf("who is in slime is at %v with a speed of %v", in.Body.Pos.Y, in.Body.Vel.Y)
+	}
+}
+
+func TestSlimeMovesPlayersSince26_3(t *testing.T) {
+	for protocol, want := range map[int32]float64{776: 3, 777: 4.01} {
+		d := *usualVersion(t)
+		d.Version.Protocol = protocol
+		s := sceneOf(t, &d, "minecraft:overworld")
+		s.floor()
+		s.put(p3(1, 1, 0), "piston[facing=up]")
+		s.put(p3(1, 2, 0), "slime_block")
+		p := s.player()
+		p.body.Body.Pos = geom.Vec3{X: 1.5, Y: 3, Z: 0.5}
+		s.crowd.store.Moved(p.body)
+		s.put(p3(0, 1, 0), "redstone_block")
+		if s.run(3); math.Abs(p.body.Body.Pos.Y-want) > 1e-6 || p.body.Body.Vel != (geom.Vec3{}) {
+			t.Errorf("protocol %d: the player is at %v with a speed of %v, want %v", protocol, p.body.Body.Pos.Y, p.body.Body.Vel, want)
+		}
+	}
+}
+
+func TestHoneyTakesAlongWhoStandsOnIt(t *testing.T) {
+	for _, c := range []struct {
+		x, y   float64
+		stands bool
+		want   float64
+	}{
+		{1.5, 2.9375, true, 2.5}, {1, 2.9375, true, 2}, {2, 2.9375, true, 3}, {0.95, 2.9375, true, 0.95}, {1.5, 3.5, true, 2.5}, {1.5, 3.51, true, 1.5}, {1.5, 2.9375, false, 1.5},
+	} {
+		s := newScene(t).floor()
+		s.put(p3(0, 2, 1), "piston[facing=east]")
+		s.fill(p3(1, 2, 0), p3(1, 2, 1), "honey_block") // the nearer one without a head behind it
+		mite := s.crowd.mite(0, c.y)
+		mite.Body.Pos.X, mite.Body.OnGround = c.x, c.stands
+		s.crowd.store.Moved(mite)
+		s.put(p3(0, 3, 1), "redstone_block")
+		s.run(1)
+		mite.Body.OnGround = c.stands // what its own tick finds out
+		if s.run(2); math.Abs(mite.Body.Pos.X-c.want) > 1e-6 {
+			t.Errorf("from %v, %v, standing: %v: it is at %v, want %v", c.x, c.y, c.stands, mite.Body.Pos.X, c.want)
+		}
 	}
 }

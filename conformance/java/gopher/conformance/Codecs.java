@@ -4,7 +4,10 @@ import java.lang.reflect.Proxy;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Mojang's own packet codecs of every state. */
 final class Codecs {
@@ -69,6 +72,31 @@ final class Codecs {
         Arrays.sort(sent);
         Arrays.sort(again);
         return Arrays.equals(again, sent) ? null : hex;
+    }
+
+    /** The packets with which a player in creative mode takes each item of the menu, one of it and a full stack, in hex. */
+    List<String> menu(Object registries) {
+        Class<?> tabs = Reflect.game("world.item.CreativeModeTabs");
+        Object features = Reflect.call(Reflect.constant(Reflect.game("world.flag.FeatureFlags"), "REGISTRY"), "allFlags");
+        Reflect.callStatic(tabs, "tryRebuildTabContents", features, true, registries);
+        Set<String> packets = new LinkedHashSet<>();
+        for (Object tab : (List<?>) Reflect.callStatic(tabs, "allTabs")) {
+            for (Object stack : (Iterable<?>) Reflect.call(tab, "getDisplayItems")) {
+                Object full = Reflect.call(stack, "copyWithCount", Reflect.call(stack, "getMaxStackSize"));
+                packets.add(take(stack));
+                packets.add(take(full));
+            }
+        }
+        return List.copyOf(packets);
+    }
+
+    private String take(Object stack) {
+        Object buffer = Reflect.callStatic(unpooled, "buffer");
+        Object packet = Reflect.construct(Reflect.game(PROTOCOL + "game.ServerboundSetCreativeModeSlotPacket"), (short) 36, stack);
+        Reflect.call(find(Capture.State.PLAY, false), "encode", buffer, packet);
+        byte[] bytes = new byte[(Integer) Reflect.call(buffer, "readableBytes")];
+        Reflect.call(buffer, "readBytes", (Object) bytes);
+        return HexFormat.of().formatHex(bytes);
     }
 
     static String packetName(Object decoded) {

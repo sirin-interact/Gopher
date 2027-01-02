@@ -449,6 +449,8 @@ func (b bodies) Move(e *entity.Entity, to session.Place) *tick.Level {
 }
 func (b bodies) Leave(e *entity.Entity)            { b.entities.Leave(b.of(e).body) }
 func (b bodies) Free(e *entity.Entity)             { b.entities.Free(e) }
+func (b bodies) Departs(e *entity.Entity) bool     { return b.entities.Departs(e) }
+func (b bodies) Rouse(*entity.Entity)              {}
 func (b bodies) Look(e *entity.Entity, r geom.Rot) { b.entities.Look(e, r) }
 func (b bodies) Walk(e *entity.Entity, to geom.Vec3, ground bool) bool {
 	return b.entities.Walk(b.of(e).body, to, ground)

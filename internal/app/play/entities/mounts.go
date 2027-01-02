@@ -13,7 +13,7 @@ func mounts() batch {
 	return batch{
 		kinds: map[string]*species{
 			"Horse": horseKind("horse"), "Donkey": horseKind("donkey"), "Mule": muleKind(), "SkeletonHorse": skeletonHorseKind(), "ZombieHorse": zombieHorseKind(),
-			"Llama": llamaKind(1.2, wolves), "TraderLlama": traderLlamaKind(wolves, foes), "Camel": camelKind(), "CamelHusk": camelHuskKind(), "Strider": striderKind(warm),
+			"Llama": llamaKind(llamaPanics(1, 1.2), wolves), "TraderLlama": traderLlamaKind(wolves, foes), "Camel": camelKind(), "CamelHusk": camelHuskKind(), "Strider": striderKind(warm),
 		},
 		flights: map[string]*flight{"LlamaSpit": llamaSpit()},
 		learns: func(s *Entities) {

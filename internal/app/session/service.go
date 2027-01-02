@@ -68,8 +68,11 @@ type Game interface {
 	Join(e *entity.Entity, at Place)
 	Move(e *entity.Entity, to Place) *tick.Level
 	Leave(*entity.Entity)
-	// Free takes a player off its vehicle and everything off the player, in whatever level it is.
+	// Free takes a player off its vehicle and everything off the player, in whatever level it is. Departs takes it off its vehicle before it
+	// goes somewhere else, unless a plugin objects. Rouse gets it out of its bed.
 	Free(*entity.Entity)
+	Departs(*entity.Entity) bool
+	Rouse(*entity.Entity)
 	// Look and Walk carry out what a client has done. Walk returns false when the player is dead or somewhere else afterwards.
 	Look(*entity.Entity, geom.Rot)
 	Walk(e *entity.Entity, to geom.Vec3, ground bool) bool

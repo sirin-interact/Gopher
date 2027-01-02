@@ -111,7 +111,7 @@ func (x *Steed) show(s *Entities, e *entity.Entity) {
 
 func horseKind(voice string) *species {
 	k := mountable(animal(voice, 1.2, 1.25, 1, "minecraft:horse_tempt_items"), &riding{holds: steedHolds, pace: horsePace, leaps: horseLeaps})
-	k.goals[1], k.goals[5] = mountPanics(1, steedHurry), stroll(5, horseStrolls)
+	k.goals[1], k.goals[4], k.goals[5] = mountPanics(1, steedHurry), foalFollows(4, 1), stroll(5, horseStrolls)
 	k.goals = append(slices.Insert(k.goals, 1, steedBucks(1, steedHurry)), horseStirs(6))
 	k.nature, k.act = func() nature { return &Steed{} }, horseLives
 	k.born, k.begets, k.bears, k.pairs = horseBorn, horseBegets, horseBears, horsePairs
@@ -119,6 +119,18 @@ func horseKind(voice string) *species {
 	k.sound, k.spawns, k.flock = mountSound(voice, "", horseLoud), onBlocks("minecraft:animals_spawnable_on"), horseGroup
 	k.rides.early = voice == "horse"
 	return k
+}
+
+// foalFollows is followsParent for foals, which food draws away from the grown ones.
+func foalFollows(rank int8, pace float64) goal {
+	g := followsParent(rank, pace)
+	run := g.run
+	g.run = func(t *thought) {
+		if !t.pursues("tempt") {
+			run(t)
+		}
+	}
+	return g
 }
 
 const (
@@ -365,6 +377,7 @@ func (s *Entities) steedGrows(e *entity.Entity) bool {
 // steedWays are how mounts differ when a player uses its hand on them.
 type steedWays struct {
 	meals  []steedMeal
+	among  key.Key                                                     // tag of what it takes for food, empty for the meals
 	wild   bool                                                        // one can get on before it is tame
 	bars   func(s *Entities, e *entity.Entity) bool                    // its egg is a thing like any other to it; may be nil
 	nurses key.Key                                                     // tag of what its foals eat in 1.21.11
@@ -376,6 +389,12 @@ func steedUses(ways steedWays) func(s *Entities, c *click) (done, swings bool) {
 	return func(s *Entities, c *click) (done, swings bool) {
 		e, m, x := c.e, c.m, steedOf(c.m)
 		i := slices.IndexFunc(ways.meals, func(meal steedMeal) bool { return s.isItem(c.st, meal.item) })
+		likes := i >= 0
+		if ways.among != "" {
+			if likes = s.data.Tagged(itemTypes, ways.among, c.st.Item); !likes {
+				i = -1
+			}
+		}
 		rides := c.p.Vehicle == e.ID
 		if food := i >= 0 || ways.nurses != "" && c.st.Count > 0 && s.data.Tagged(itemTypes, ways.nurses, c.st.Item); food && len(e.Riders) > 0 && !ways.same && (rides || !c.Sneaks) {
 			return true, (!m.Baby() || s.steedGrows(e)) && s.feed(e, m, c.price()) // as any other animal eats
@@ -413,11 +432,11 @@ func steedUses(ways steedWays) func(s *Entities, c *click) (done, swings bool) {
 		if s.mountShorn(c) {
 			return false, false // unharness knows how
 		}
-		if c.st.Count > 0 && i < 0 && !x.tame() {
+		if c.st.Count > 0 && !likes && !x.tame() {
 			s.steedRages(e, m)
 			return true, true
 		}
-		if c.Sneaks || i >= 0 || m.Baby() || ways.stays != nil && ways.stays(s, e, m, c.p) {
+		if c.Sneaks || likes || m.Baby() || ways.stays != nil && ways.stays(s, e, m, c.p) {
 			return true, false
 		}
 		return true, s.Mount(c.p.Entity, e)

@@ -33,11 +33,15 @@ func (s *Server) shutdown() {
 		return
 	}
 	g.Players.Accept(false)
+	if !s.loaded {
+		s.noLand()
+	}
 	first := s.saveAll()
 	if !s.disablePlugins(s.limits.disable) {
 		s.pluginsLost()
 	}
 	s.closeHost()
+	s.noLand()
 	g.Players.Disconnect(s.farewell())
 	if s.stopServe != nil {
 		s.stopServe()
@@ -65,6 +69,13 @@ func (s *Server) shutdown() {
 	}
 	if s.worldsOpen {
 		s.log.Infof("Everything is saved")
+	}
+}
+
+// noLand may be called more than once.
+func (s *Server) noLand() {
+	if s.game.NoLand != nil {
+		s.game.NoLand()
 	}
 }
 

@@ -83,6 +83,7 @@ func (b *Book) Views(labels map[key.Key]Label) []View {
 		if slices.ContainsFunc(v.Inputs, func(c Choice) bool { return c.Items != nil && c.empty() }) {
 			return // nothing fits this input, which is not the same as a gap
 		}
+		b.order(&v)
 		l := labels[name]
 		v.Name, v.Category, v.Group, v.Quiet = name, category(&v, l.Category), l.Group, l.Quiet
 		for i := range v.More {
@@ -122,6 +123,18 @@ func (b *Book) Views(labels map[key.Key]Label) []View {
 	}
 	slices.SortStableFunc(list, func(x, y View) int { return cmp.Compare(x.Name, y.Name) })
 	return list
+}
+
+// order lets clients show ingredients as their files list them.
+func (b *Book) order(v *View) {
+	for i := range v.Inputs {
+		if c := &v.Inputs[i]; len(c.Items) > 0 && b.listed[&c.Items[0]] != nil {
+			c.Listed = b.listed[&c.Items[0]]
+		}
+	}
+	for i := range v.More {
+		b.order(&v.More[i])
+	}
 }
 
 var ovens = [...]string{Furnace: "furnace", BlastFurnace: "blast_furnace", Smoker: "smoker", Campfire: "campfire"}

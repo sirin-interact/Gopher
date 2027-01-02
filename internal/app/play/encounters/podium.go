@@ -32,14 +32,15 @@ func gatewayAt(n int32) geom.BlockPos {
 	return at
 }
 
-// podium returns the blocks of the podium with the portal at the height of its middle.
+// podium returns the blocks of the podium with the portal at the height of its middle. Above the portal it clears a dome that gets narrower: what stands beside
+// its upper two layers stays.
 func (s *Service) podium(at geom.BlockPos, active bool) (list []blocks.Change) {
 	k := &s.known
 	for y := int32(-1); y < podiumHeight; y++ {
 		for x := int32(-podiumReach); x <= podiumReach; x++ {
 			for z := int32(-podiumReach); z <= podiumReach; z++ {
 				away := math.Hypot(float64(x), float64(z))
-				if away >= podiumEdge {
+				if away >= podiumEdge || y > 0 && max(x, -x, z, -z) > podiumHeight-y {
 					continue
 				}
 				c := blocks.Change{Pos: block.Add(at, x, y, z)}

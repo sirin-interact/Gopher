@@ -13,7 +13,7 @@ import (
 // TestPluginsLeadLlamas has one follow another without a lead, which none does by itself.
 func TestPluginsLeadLlamas(t *testing.T) {
 	b := newMeadow(t, nil)
-	b.teach("horse", llamaKind(1.2, &[]registry.ID{}))
+	b.teach("horse", llamaKind(llamaPanics(1, 1.2), &[]registry.ID{}))
 	b.join("Anna", 8.5, 64, 8.5)
 	first, m := b.put("horse", 0.5, 64, 0.5)
 	m.Still = true

@@ -237,6 +237,18 @@ func (c company) Spawn(l *tick.Level, kind registry.ID, at, speed geom.Vec3, log
 	c.on(l, "Spawn", block.At(at), e)
 	return e
 }
+func (c company) Fall(at Place, kind registry.ID, to registry.State, logic any, leave func()) *entity.Entity {
+	if !c.x.hears("Falling", at, nil) {
+		return nil
+	}
+	leave()
+	e := c.crowd.Spawn(at.Level, kind, at.Pos.Foot(), geom.Vec3{}, logic)
+	if !c.on(at.Level, "Spawn", at.Pos, e) {
+		c.crowd.Erase(e, "DESPAWN")
+		return nil
+	}
+	return e
+}
 func (c company) Hatch(l *tick.Level, kind key.Key, at geom.Vec3, why string) bool {
 	return c.crowd.Hatch(l, kind, at, why) && c.on(l, "Hatch", block.At(at), nil)
 }
@@ -346,7 +358,8 @@ func rudely(t testing.TB, d *registry.Data, change ...func(*Env)) (*scene, *rude
 // rock is what nothing in the game takes away.
 const rock = "bedrock"
 
-// TestNothingGoesOnWithBlocksThatChanged puts bedrock at the places that others hear of, which nothing may replace afterwards.
+// TestNothingGoesOnWithBlocksThatChanged puts bedrock at the places that others hear of, which nothing may replace afterwards. Only a block that begins to fall takes along
+// what has come into its place, as on Paper: see TestSandFallsAsPluginsWant.
 func TestNothingGoesOnWithBlocksThatChanged(t *testing.T) {
 	failed := map[string]string{}
 	for seed := range uint64(60) {
@@ -361,7 +374,7 @@ func TestNothingGoesOnWithBlocksThatChanged(t *testing.T) {
 				clear(rocks)
 				left = 0
 			}
-			if was := s.l.get(at.Pos); left > 0 && r.IntN(6) == 0 && was != here && s.l.inside(at.Pos) && s.l.loaded(at.Pos) {
+			if was := s.l.get(at.Pos); left > 0 && what != "Falling" && r.IntN(6) == 0 && was != here && s.l.inside(at.Pos) && s.l.loaded(at.Pos) {
 				left--
 				if s.b.Set(s.l.Level, at.Pos, here, r.IntN(2) == 0); s.l.get(at.Pos) == here {
 					rocks[at.Pos] = what + " of " + calledIn(s, at.State) + " at " + calledIn(s, was)
@@ -604,10 +617,6 @@ func blockIsAnotherOne(t *testing.T, d *registry.Data) {
 		block, when string
 		act         func(s *scene, p *builder, x *rude)
 	}{
-		"sand that falls": {"sand", "Spawn", func(s *scene, _ *builder, _ *rude) {
-			s.raw(below, "air")
-			tickFalling(s.l, at, s.l.get(at))
-		}},
 		"TNT with a signal": {"tnt", "Spawn", func(s *scene, _ *builder, _ *rude) { s.raw(beside, "redstone_block"); reacts(s) }},
 		"TNT and flint":     {"tnt", "Spawn", func(_ *scene, p *builder, _ *rude) { p.hold("flint_and_steel", 1); p.click(at, geom.Up) }},
 		"cake": {"cake", "Feed", func(s *scene, p *builder, x *rude) {
@@ -1173,6 +1182,53 @@ func TestRefusedBlockLeavesNoData(t *testing.T) {
 			p.click(p3(0, 0, 0), geom.Up)
 			if s.expect(at, "air"); s.l.entity(at) != nil {
 				t.Errorf("refused %v: the data of a head is left in the air", refuses)
+			}
+		}
+	})
+}
+
+// TestSandFallsAsPluginsWant: whoever refuses what the block becomes keeps it there. It is gone when only the entity is refused, and falls whatever somebody puts into its
+// place meanwhile. So Paper does (src/dra/paper/zz/DraFall.java of the lab).
+func TestSandFallsAsPluginsWant(t *testing.T) {
+	at := p3(0, 1, 0)
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		lacks(t, d, "sand", rock)
+		for name, c := range map[string]struct {
+			when    string
+			refuses bool
+			rock    bool // comes into its place
+			stays   string
+			falls   bool
+		}{
+			"nobody minds":        {"Falling", false, false, "air", true},
+			"refused":             {"Falling", true, false, "sand", false},
+			"refused the entity":  {"Spawn", true, false, "air", false},
+			"rock at the start":   {"Falling", false, true, "air", true},
+			"rock with the spawn": {"Spawn", false, true, rock, true},
+		} {
+			s, x := rudely(t, d)
+			s.fill(p3(-2, 0, -2), p3(2, 3, 2), "air")
+			s.raw(at, "sand")
+			asked := 0
+			x.do = func(what string, where Place, _ *entity.Entity) {
+				x.refuses = false
+				if what != "Falling" && what != "Spawn" {
+					return
+				}
+				if asked++; what == c.when {
+					if x.refuses = c.refuses; c.rock {
+						s.b.Set(s.l.Level, at, s.state(rock), false)
+					}
+				}
+				if want := map[string]string{"Falling": "sand", "Spawn": "air"}[what]; !c.rock && s.b.data.BlockOf(s.l.get(at)).Key != key.MC(want) || where.Pos != at {
+					t.Errorf("%s, %s at %v: there is %s", name, what, where.Pos, s.b.data.BlockOf(s.l.get(at)).Key)
+				}
+			}
+			tickFalling(s.l, at, s.l.get(at))
+			x.do, x.refuses = nil, false
+			s.expect(at, c.stays)
+			if falls := len(s.l.bodies) == 1 && s.l.bodies[0].Removed == entity.Alive; falls != c.falls || asked == 0 {
+				t.Errorf("%s: falls %t, %d questions", name, falls, asked)
 			}
 		}
 	})

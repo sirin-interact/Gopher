@@ -18,6 +18,8 @@ type Choice struct {
 	Exact []item.Stack
 	// Test decides alone when it is there. Items are then only those that fit without any components.
 	Test func(item.Stack) bool
+	// Listed are Items in the order in which clients show them, nil if it is the same.
+	Listed []registry.ID
 }
 
 func (c *Choice) empty() bool { return len(c.Items) == 0 && len(c.Exact) == 0 && c.Test == nil }

@@ -2,6 +2,7 @@ package helper
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -79,16 +80,17 @@ func makesLand(kind byte) bool {
 
 // session is one run of the JVM.
 type session struct {
-	ready chan struct{}           // closed when conn and child are set or the start has failed
-	ended chan struct{}           // closed when nothing will be answered any more
-	abort context.CancelCauseFunc // of the start
-	child *proc.Process
-	conn  *net.TCPConn
-	out   chan net.Buffers
-	tail  *tail
-	last  time.Duration // for ending by itself
-	since time.Time     // when it was started
-	lacks int           // how many runs in a row before this one ended for lack of memory
+	ready   chan struct{}           // closed when conn and child are set or the start has failed
+	ended   chan struct{}           // closed when nothing will be answered any more
+	abort   context.CancelCauseFunc // of the start
+	child   *proc.Process
+	conn    *net.TCPConn
+	out     chan net.Buffers
+	tail    *tail
+	last    time.Duration // for ending by itself
+	since   time.Time     // when it was started
+	archive *archive      // that it was started with, nil for none
+	lacks   int           // how many runs in a row before this one ended for lack of memory
 
 	mu      sync.Mutex
 	err     error // why it ended
@@ -98,6 +100,7 @@ type session struct {
 	patient int       // calls that may take any time
 	heard   time.Time // of the last answer, or since when somebody waits
 	useful  bool      // it has done something at least once
+	speaks  bool      // it has answered something
 	begun   bool      // somebody has land from it, so that the chunks around that must not get lost
 	cut     bool      // it was ended at once, and what it says no longer counts
 
@@ -252,7 +255,7 @@ func explained(problem string) error {
 func (s *session) deliver(id uint32, a answer) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.heard = time.Now()
+	s.heard, s.speaks = time.Now(), true
 	if q, ok := s.waiting[id]; ok && !s.cut {
 		s.begun = s.begun || makesLand(q.kind)
 		q.result <- a
@@ -387,12 +390,16 @@ type tail struct {
 
 	mu   sync.Mutex
 	kept []byte
+	no   string // what it says about an archive that it cannot use
 }
 
 func (t *tail) Write(p []byte) (int, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.kept = append(t.kept, p...)
+	if t.no == "" {
+		t.no = string(refusedArchive.Find(t.kept))
+	}
 	if over := len(t.kept) - mostTail; over > 0 {
 		t.kept = append(t.kept[:0], t.kept[over:]...)
 	}
@@ -400,6 +407,19 @@ func (t *tail) Write(p []byte) (int, error) {
 		return t.to.Write(p)
 	}
 	return len(p), nil
+}
+
+func (t *tail) refusal() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.no
+}
+
+// crashed reports whether Java itself has crashed.
+func (t *tail) crashed() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return bytes.Contains(t.kept, []byte(reportSaved))
 }
 
 // last returns the line that says why the JVM ended when it ended by itself. That is the last one, unless it only names a place in the code.

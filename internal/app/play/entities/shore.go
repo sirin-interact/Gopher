@@ -12,7 +12,6 @@ import (
 // shoreline is what the beings at the water look for. It is filled once at the start.
 type shoreline struct {
 	hostile, prey []registry.ID // of axolotls
-	quench        []registry.ID // potions that give axolotls air
 	young         entity.Slot   // whether a tadpole stays one
 	snacks        []registry.ID // of frogs
 	seats         []bool        // by block state, where frogs like to jump
@@ -28,8 +27,7 @@ func shore() batch {
 		kinds: map[string]*species{
 			"Axolotl": newAxolotl(x), "Turtle": newTurtle(), "Frog": newFrog(x), "Tadpole": newTadpole(x), "Drowned": newDrowned(x),
 		},
-		flights: axolotlBottles(x),
-		learns:  x.find,
+		learns: x.find,
 		alters: func(_ *Entities, kinds map[string]*species) {
 			for _, class := range stompers {
 				kinds[class].goals = append(kinds[class].goals, stompsEggs(4, &x.eggs))
@@ -41,10 +39,6 @@ func shore() batch {
 func (x *shoreline) find(s *Entities) {
 	kinds := s.data.TagsOf(entityTypes)
 	x.hostile, x.prey, x.snacks = kinds["minecraft:axolotl_always_hostiles"], kinds["minecraft:axolotl_hunt_targets"], kinds["minecraft:frog_food"]
-	var tagged bool
-	if x.quench, tagged = s.data.TagsOf(potions)["minecraft:rehydrates_axolotls"]; !tagged {
-		x.quench = []registry.ID{s.data.ID(potions, "minecraft:water")}
-	}
 	x.seats = make([]bool, len(s.data.States))
 	for _, state := range s.statesOf(func(_ *registry.Block, id registry.ID) bool {
 		return s.data.Tagged(blocks, "minecraft:frog_prefer_jump_to", id)
@@ -115,10 +109,11 @@ func shoreTravels(t *thought, to geom.Vec3) {
 }
 
 const (
-	shoreTurn = 10    // degrees that their bodies turn in a tick
-	shoreLift = 0.005 // blocks per tick by which water carries frogs up
-	shoreSide = 10    // blocks to each side that they go at a time
-	shoreUp   = 7
+	shoreTurn  = 10    // degrees that their bodies turn in a tick
+	shoreAside = 60    // degrees off their way from which on they only turn on land
+	shoreLift  = 0.005 // blocks per tick by which water carries frogs up
+	shoreSide  = 10    // blocks to each side that they go at a time
+	shoreUp    = 7
 
 	shoreSight = 16 // blocks from which they notice players
 
@@ -157,6 +152,11 @@ func shoreNotices(rank int8, eyes func(m *Mob) *shoreEyes, finds func(t *thought
 		t.aim(o, AtPrey)
 		return true
 	}, stay: stay, end: gives}
+}
+
+// shoreEases returns the share of its speed that one has on land whose nose is so many degrees off its way.
+func shoreEases(off float32) float32 {
+	return min(max((shoreAside-max(off, -off))/(shoreAside-shoreTurn), 0), 1)
 }
 
 // shoreLegs leaves a being a share of its speed on land.
