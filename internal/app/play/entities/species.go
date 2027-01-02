@@ -64,6 +64,16 @@ func animal(voice string, fear, hunger, family float64, diet key.Key) *species {
 	}
 }
 
+// mindless is for what goes on in those without a will of their own and in those that plugins keep from noticing anything, too. In all others
+// act does it.
+func mindless(do func(*thought)) func(*thought) {
+	return func(t *thought) {
+		if t.m.Still || t.m.Dull {
+			do(t)
+		}
+	}
+}
+
 func monster(voice string, hunts, goals []goal) *species {
 	return &species{
 		goals: append(goals, watches(8, 8), glances(8)), hunts: hunts,
@@ -98,7 +108,7 @@ func newKinds() map[string]*species {
 	creeper := monster("creeper", []goal{huntsPlayers(1, nil), strikesBack(2, false)}, []goal{
 		staysAfloat(1), swells(2), shuns(3, "Ocelot", 6, 1, 1.2), shuns(3, "Cat", 6, 1, 1.2), fights(4, 1, nil), stroll(5, 0.8),
 	})
-	creeper.act, creeper.calls = fuses, 0
+	creeper.act, creeper.ever, creeper.calls = fuses, mindless(fuses), 0
 	creeper.nature = func() nature { return &Creeper{Fuse: creeperFuse, Radius: creeperRadius} }
 
 	spider := monster("spider", []goal{strikesBack(1, false), huntsPlayers(2, dim)}, []goal{

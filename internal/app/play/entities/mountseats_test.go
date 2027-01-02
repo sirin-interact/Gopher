@@ -76,7 +76,7 @@ func TestSeatsOnCamels(t *testing.T) {
 	})
 }
 
-// TestWaysOffByLook turns the rider and not the mount, which looks to the south.
+// TestWaysOffByLook turns the rider. A mount that it steers turns with it, and another one goes on looking to the south.
 func TestWaysOffByLook(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{})
 	p, _ := b.join("Anna", 0.5, 64, 20.5)
@@ -88,6 +88,7 @@ func TestWaysOffByLook(t *testing.T) {
 		e, _ := b.tamely(c.mob, 0.5, 0.5)
 		b.Mount(p.Entity, e)
 		p.Body.Rot.Yaw = c.yaw
+		b.Drive(p, e.Body.Pos, p.Body.Rot, true)
 		b.Dismount(p.Entity)
 		if at := p.Body.Pos; math.Abs(at.X-c.x) > 0.02 || math.Abs(at.Z-c.z) > 0.02 {
 			t.Errorf("off a %s with a look of %v: %.3f %.3f, want %.3f %.3f", c.mob, c.yaw, at.X, at.Z, c.x, c.z)

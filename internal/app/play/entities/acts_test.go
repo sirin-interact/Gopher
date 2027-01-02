@@ -694,9 +694,10 @@ func TestOthersKeepTheWaterAway(t *testing.T) {
 		cow, burning := b.put("cow", 1.5, 64, 0.5)
 		_, dry := b.put("axolotl", -0.5, 64, 0.5)
 		pig, wet := b.put("pig", 0.5, 64, 1.5)
-		for _, m := range []*Mob{hot, burning, dry, wet} {
+		for _, m := range []*Mob{hot, burning, wet} {
 			m.Still = true
 		}
+		dry.SetBase(b.known.speed, 0) // one without a will of its own would get its air back
 		splash := func() {
 			burning.Fire, dry.Air, wet.Fire = 200, 100, 200
 			hot.pause, hot.Health, wet.Health, wet.pause = 0, 20, 10, 0
