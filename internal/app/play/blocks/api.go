@@ -6,6 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/command"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -289,8 +290,23 @@ func (b *Blocks) EditSign(p Player, at geom.BlockPos, front bool) bool {
 	if !l.b.env.Listener.Signing(p, l.place(at, l.get(at)), front, signByPlugin) || l.signAt(at) != d {
 		return true
 	}
-	d.writer = p.Body().ID
+	l.lend(at, p.Body().UUID)
 	p.Open(l.place(at, l.get(at)), Window{Kind: SignText, Front: front})
+	return true
+}
+
+// Writer returns which player may write on a sign now. It is zero when nobody may.
+func (b *Blocks) Writer(l *tick.Level, at geom.BlockPos) entity.UUID { return b.of(l).writer(at) }
+
+// Lend lets a player write on a sign, who still needs its window for that, or nobody when who is zero. It is false where no sign is.
+func (b *Blocks) Lend(l *tick.Level, at geom.BlockPos, who entity.UUID) bool {
+	lvl := b.of(l)
+	if lvl.signAt(at) == nil {
+		return false
+	}
+	if delete(lvl.pens, at); who != (entity.UUID{}) {
+		lvl.lend(at, who)
+	}
 	return true
 }
 

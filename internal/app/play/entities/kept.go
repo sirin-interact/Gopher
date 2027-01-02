@@ -213,6 +213,7 @@ func (l *Living) succeeds(was *Living) {
 	l.ArrowCooldown, l.StingerCooldown, l.leaving, l.life = was.ArrowCooldown, was.StingerCooldown, was.leaving, was.life
 	l.keepsFall, l.felt = was.keepsFall, was.felt
 	l.passOn(&was.Attributes)
+	l.goOn(was)
 }
 
 // resumes is succeeds for what only mobs have. Their nature stays, as windows, goals and others hold on to it.

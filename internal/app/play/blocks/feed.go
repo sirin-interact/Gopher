@@ -36,16 +36,41 @@ func (l *level) feedWith(p pos, s state, by Player, features ...key.Key) bool {
 	if len(changes) == 0 {
 		return known
 	}
+	changes = l.climbing(changes, planned)
 	if !l.fertilized(p, s, by, changes...) {
 		return false
 	}
 	for _, c := range changes {
-		if now := l.get(c.Pos); now == c.State && l.b.table.Is(now, block.Bottom) && l.b.table.Has(now, block.North) { // a carpet of pale moss
+		if now := l.get(c.Pos); l.kind(now) == l.kind(c.State) && l.isMossCarpet(now) {
 			l.set(c.Pos, l.draped(c.Pos, now, true), notify)
-			l.climbMoss(c.Pos, l.get(c.Pos))
 		}
 	}
 	return true
+}
+
+// climbing adds the upper parts of the moss carpets among some changes, each right after its lower one.
+func (l *level) climbing(changes []Change, planned map[pos]state) []Change {
+	all := make([]Change, 0, len(changes))
+	for _, c := range changes {
+		if !l.isMossCarpet(c.State) {
+			all = append(all, c)
+			continue
+		}
+		c.State = l.draped(c.Pos, c.State, true)
+		if _, taken := planned[block.Next(c.Pos, geom.Up)]; !taken {
+			if top, ok := l.drape(c.Pos, c.State, l.halfOfThem); ok {
+				for _, side := range block.Sides {
+					if name := block.SideProperty(side); l.b.table.Get(top.State, name) != block.WallNone {
+						c.State = l.b.table.With(c.State, name, block.WallTall)
+					}
+				}
+				all = append(all, c, top)
+				continue
+			}
+		}
+		all = append(all, c)
+	}
+	return all
 }
 
 // sprouts reports whether a planned plant finds the ground it needs. What is planned below it has been chosen for it.
@@ -473,8 +498,16 @@ func (l *level) draped(p pos, s state, fresh bool) state {
 	return s
 }
 
-// drape returns the upper part of a carpet, which climbs the walls that odds does not leave out. It is false when there is none.
-func (l *level) drape(p pos, s state, odds func() bool) (Change, bool) {
+// isMossCarpet reports whether a block is the lower part of a pale moss carpet.
+func (l *level) isMossCarpet(s state) bool {
+	return l.b.table.Is(s, block.Bottom) && l.b.table.Has(s, block.North)
+}
+
+// halfOfThem is how many walls a new carpet climbs.
+func (l *level) halfOfThem(block.Property) bool { return l.oneIn(2) }
+
+// drape returns the upper part of a carpet, which need not lie there yet. It climbs the walls that odds does not leave out, and is false when there is none.
+func (l *level) drape(p pos, s state, odds func(side block.Property) bool) (Change, bool) {
 	t, up := l.b.table, block.Next(p, geom.Up)
 	there := l.get(up)
 	ours := l.kind(there) == l.kind(s)
@@ -485,7 +518,7 @@ func (l *level) drape(p pos, s state, odds func() bool) (Change, bool) {
 	top = l.draped(up, t.Put(top, block.Bottom, false), true)
 	for _, side := range block.Sides {
 		name := block.SideProperty(side)
-		if t.Get(top, name) != block.WallNone && !odds() {
+		if t.Get(top, name) != block.WallNone && (t.Get(s, name) == block.WallNone || !odds(name)) {
 			top = t.With(top, name, block.WallNone)
 		}
 		any = any || t.Get(top, name) != block.WallNone
@@ -497,15 +530,18 @@ func placeMossCarpet(l *level, c *placing, s state) (state, bool) {
 	return l.draped(c.at, s, true), true
 }
 
-func followMossCarpet(l *level, p pos, s state, _ *placing) { l.climbMoss(p, s) }
-
-// climbMoss lets a new carpet grow up some of the walls beside it.
-func (l *level) climbMoss(p pos, s state) {
-	if top, ok := l.drape(p, s, func() bool { return l.oneIn(2) }); ok {
-		l.set(top.Pos, top.State, notify)
-		if now := l.get(p); l.kind(now) == l.kind(s) {
-			l.set(p, l.draped(p, now, true), notify)
-		}
+// followMossCarpet lets a new carpet grow up the walls that it has chosen before the listener was asked.
+func followMossCarpet(l *level, p pos, s state, c *placing) {
+	if c.climbs == block.Air {
+		return
+	}
+	top, ok := l.drape(p, s, func(side block.Property) bool { return l.b.table.Get(c.climbs, side) != block.WallNone })
+	if !ok {
+		return
+	}
+	l.set(top.Pos, top.State, notify)
+	if now := l.get(p); l.kind(now) == l.kind(s) {
+		l.set(p, l.draped(p, now, true), notify)
 	}
 }
 
@@ -526,6 +562,6 @@ func feedMossCarpet(l *level, p pos, s state, by Player) bool {
 	if !l.b.table.Is(s, block.Bottom) {
 		return false
 	}
-	top, ok := l.drape(p, s, func() bool { return true })
+	top, ok := l.drape(p, s, func(block.Property) bool { return true })
 	return ok && l.fertilized(p, s, by, top)
 }

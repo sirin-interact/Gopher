@@ -24,6 +24,8 @@ final class PacketWorker extends DefaultEventLoop {
 
     private final int number;
     private final PacketLoop reader;
+    /** Serialises only task publication with this reader, never execution or ring I/O. */
+    private final Object publication = new Object();
     private final Logger logger;
     /** What the reading thread has for this one, and only that thread uses. */
     private final long[] places = new long[PacketLoop.RECORDS_AT_ONCE];
@@ -44,6 +46,10 @@ final class PacketWorker extends DefaultEventLoop {
         this.logger = logger;
     }
 
+    int number() {
+        return number;
+    }
+
     /** Netty's own loop would end with the first task of a plugin that fails, and nobody on this thread could play any more. */
     @Override
     protected void run() {
@@ -58,22 +64,59 @@ final class PacketWorker extends DefaultEventLoop {
 
     @Override
     public void execute(Runnable task) {
-        super.execute(inOrder(PacketLine.placed(task)));
+        enqueue(PacketLine.placed(task, this), false);
     }
 
     @Override
     public void lazyExecute(Runnable task) {
-        super.lazyExecute(inOrder(PacketLine.placed(task)));
+        enqueue(PacketLine.placed(task, this), true);
+    }
+
+    private void enqueue(Runnable task, boolean lazy) {
+        reader.tasks(number, 1);
+        boolean accepted = false;
+        try {
+            if (inEventLoop()) {
+                // A handler can defer a write past the mark being processed
+                // now. Keep its place visible to direct packets as well.
+                publish(counted(task), lazy);
+            } else if (reader.settle()) {
+                // No later batch can slip between sampling the server's
+                // position and appending its task to the event loop.
+                synchronized (publication) {
+                    publish(counted(inOrder(task)), lazy);
+                }
+            } else {
+                publish(counted(() -> late(task)), lazy);
+            }
+            accepted = true;
+        } finally {
+            if (!accepted) {
+                reader.tasks(number, -1);
+            }
+        }
+    }
+
+    private void publish(Runnable task, boolean lazy) {
+        if (lazy) {
+            super.lazyExecute(task);
+        } else {
+            super.execute(task);
+        }
+    }
+
+    private Runnable counted(Runnable task) {
+        return () -> {
+            try {
+                task.run();
+            } finally {
+                reader.tasks(number, -1);
+            }
+        };
     }
 
     /** Work of the server thread goes behind what the core has sent by now, which may not have been read yet, and before all that follows. */
     private Runnable inOrder(Runnable task) {
-        if (inEventLoop()) {
-            return task;
-        }
-        if (!reader.settle()) {
-            return () -> late(task);
-        }
         long now = reader.sent();
         marks.add(now);
         return () -> {
@@ -114,10 +157,12 @@ final class PacketWorker extends DefaultEventLoop {
                 : new Batch(Arrays.copyOf(places, count), Arrays.copyOf(next, count)));
         Arrays.fill(next, 0, count, null);
         count = 0;
-        super.execute(() -> {
-            follow(end);
-            last.run();
-        });
+        synchronized (publication) {
+            super.execute(() -> {
+                follow(end);
+                last.run();
+            });
+        }
     }
 
     /** Does what begins before a place in the channel. */

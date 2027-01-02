@@ -22,6 +22,7 @@ const (
 type Bed struct {
 	Head, Foot geom.BlockPos
 	Way        geom.Face
+	Light      bool // nobody may sleep in it now
 }
 
 // Asleep returns the bed of a player who sleeps.
@@ -59,7 +60,7 @@ func (s *Entities) PutToBed(p *Player, bed Bed) BedResult {
 
 func (s *Entities) tucksIn(p *Player, bed Bed, how BedResult) BedResult {
 	r := s.roomOf(p.Entity)
-	if how = s.env.Listener.Resting(p, bed.Head, how); how != Sleeps || !s.in(r, p.Entity) || p.Dead() {
+	if how = s.env.Listener.Resting(p, bed.Head, how, bed.Light); how != Sleeps || !s.in(r, p.Entity) || p.Dead() {
 		return how
 	}
 	if p.Vehicle != 0 && !s.Dismount(p.Entity) {

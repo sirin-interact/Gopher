@@ -562,6 +562,10 @@ func (l *level) announcePlacing(w *placing, s, old state, against pos, off bool)
 	if t := l.b.table; l.kind(s).followed != nil && (t.Has(s, block.Half) || t.Has(s, block.Part)) {
 		half := block.Next(w.at, l.otherHalf(s))
 		more = []Change{{half, l.get(half)}}
+	} else if l.isMossCarpet(s) {
+		if top, ok := l.drape(w.at, s, l.halfOfThem); ok {
+			w.climbs, more = top.State, []Change{{top.Pos, l.get(top.Pos)}}
+		}
 	}
 	allowed = l.b.env.Listener.Placing(w.by, l.place(w.at, s), old, more, against, off)
 	if now = l.get(w.at); now != s && (w.inside == nil || l.entity(w.at) != w.inside) {
