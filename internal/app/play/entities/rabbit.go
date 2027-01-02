@@ -89,7 +89,7 @@ func rabbitKind(f *farmFinds) *species {
 	k.hunts = []goal{
 		onlyWhen(rabbitWild, strikesBack(1, false)), onlyWhen(rabbitWild, huntsPlayers(2, nil)), onlyWhen(rabbitWild, hunts(3, "Wolf", nil)),
 	}
-	k.act, k.light, k.hit = rabbitHops, true, rabbitBites
+	k.act, k.hit = rabbitHops, rabbitBites
 	k.spawns, k.born, k.bears = onBlocks("minecraft:rabbits_spawnable_on"), rabbitBorn, rabbitBears
 	k.sound = rabbitSound
 	return k

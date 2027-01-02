@@ -21,14 +21,6 @@ func (b *Blocks) learnForms() {
 	b.breath, b.storm = b.data.ID("minecraft:particle_type", "minecraft:gust_emitter_small"), b.data.ID("minecraft:particle_type", "minecraft:gust_emitter_large")
 	b.small, b.large = b.data.ID("minecraft:particle_type", "minecraft:explosion"), b.data.ID("minecraft:particle_type", "minecraft:explosion_emitter")
 	b.tips = b.table.Class("KelpBlock", "CaveVinesBlock", "TwistingVinesBlock", "WeepingVinesBlock")
-	for _, name := range [...]key.Key{"minecraft:convertable_to_mud", "minecraft:convertible_to_mud"} { // the second one since 26.3
-		if set, ok := b.table.Tag(name); ok {
-			b.soaks = set
-		}
-	}
-	if b.soaks == nil {
-		b.soaks = b.table.NewSet()
-	}
 	b.webs = b.table.Class("WebBlock")
 	b.enders = b.table.Class("EnderChestBlock")
 	b.unsung = b.table.Class("FlowerPotBlock", "CampfireBlock", "JukeboxBlock", "RespawnAnchorBlock")
@@ -117,6 +109,13 @@ var saplings = map[key.Key]trees{
 	"flowering_azalea":   {alone: []key.Key{"minecraft:azalea_tree"}},
 	"mangrove_propagule": {alone: append(often(tallMangroves, "minecraft:tall_mangrove"), often(20-tallMangroves, "minecraft:mangrove")...)},
 	"poplar_sapling":     {alone: []key.Key{"minecraft:red_poplar", "minecraft:orange_poplar", "minecraft:yellow_poplar"}},
+}
+
+// treeRoom is how many blocks above themselves plants need within the world to take bone meal, whatever becomes of them. Mangroves
+// and saplings that grow in squares only do not ask.
+var treeRoom = map[string]int32{
+	"crimson_fungus": 1, "warped_fungus": 1, "oak_sapling": 4, "jungle_sapling": 4, "spruce_sapling": 5, "birch_sapling": 5, "acacia_sapling": 5,
+	"azalea": 6, "flowering_azalea": 6, "red_mushroom": 6, "brown_mushroom": 7, "cherry_sapling": 7, "poplar_sapling": 7,
 }
 
 // Species are the features of the trees that plugins can grow, in the order of the plugin API. Where versions differ, there are several.

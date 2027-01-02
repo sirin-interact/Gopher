@@ -52,6 +52,7 @@ func vindicatorSpecies(x *illagerKit) *species {
 		if v := t.m.Nature.(*Vindicator); !v.Johnny && !v.tame {
 			v.Johnny = vindicatorNamed(t.e.Meta[t.w.s.known.customName])
 		}
+		t.decides(t.m.Nature.(*Vindicator).Active)
 	})
 	k.born = func(s *Entities, e *entity.Entity, m *Mob, b *birth) {
 		m.Gear[MainHand] = forge(s, m.Gear[MainHand], b.hard)

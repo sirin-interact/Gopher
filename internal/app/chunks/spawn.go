@@ -8,8 +8,10 @@ import (
 	"slices"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
@@ -36,6 +38,15 @@ type arrival struct {
 	said  time.Duration
 }
 
+// SpawnDimension is where the spawn of the world lies, which a command can move to any dimension. It is empty when nobody has chosen one.
+func SpawnDimension(info *port.LevelInfo) key.Key {
+	if spawn, ok := info.Raw.Compound("spawn"); ok {
+		dim, _ := spawn.String("dimension")
+		return key.Key(dim)
+	}
+	return ""
+}
+
 func (s *Service) loadSpawn(ctx context.Context) error {
 	if s.info.Raw == nil {
 		s.info.Raw = nbt.NewCompound().PutBool("initialized", false)
@@ -51,10 +62,15 @@ func (s *Service) loadSpawn(ctx context.Context) error {
 		}
 	}
 	s.ready = true
-	at := s.info.Spawn
-	defer s.expect(s.main, at.Chunk()).Release()
+	at, lv := s.info.Spawn, s.main
+	for _, other := range s.levels {
+		if other != nil && other.Dim.Key == SpawnDimension(s.info) {
+			lv = other
+		}
+	}
+	defer s.expect(lv, at.Chunk()).Release()
 	defer func() { s.arrival = nil }()
-	c, err := s.Load(ctx, s.main.Level, at.Chunk(), true)
+	c, err := s.Load(ctx, lv.Level, at.Chunk(), true)
 	switch {
 	case ctx.Err() != nil:
 		return ctx.Err()
@@ -65,7 +81,7 @@ func (s *Service) loadSpawn(ctx context.Context) error {
 	}
 	around(at.Chunk(), spawnRadius, func(p geom.ChunkPos, _ int) {
 		if ctx.Err() == nil {
-			_, _ = s.Load(ctx, s.main.Level, p, true) // the failure is in the log and the chunk is tried again
+			_, _ = s.Load(ctx, lv.Level, p, true) // the failure is in the log and the chunk is tried again
 		}
 	})
 	return ctx.Err()

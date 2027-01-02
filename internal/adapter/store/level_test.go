@@ -739,3 +739,37 @@ func TestDimensionsHaveTheirOwnDifficulty(t *testing.T) {
 		}
 	}
 }
+
+func TestAnAlmostFullDiskIsNamedWithEachSave(t *testing.T) {
+	for _, x := range []struct {
+		version int32
+		free    int64
+		err     error
+		told    bool
+	}{{4671, 0, nil, false}, {4790, 1 << 20, nil, true}, {5141, 64<<20 - 1, nil, true}, {5141, 64 << 20, nil, false}, {5141, 0, errors.New("no answer"), false}} {
+		var lines strings.Builder
+		heard := 0
+		out, err := log.Open("", &lines, false)
+		must(t, err)
+		l, info := openLevel(t, Options{Dir: filepath.Join(t.TempDir(), "world"), Data: testData(t, x.version), New: &NewWorld{}, Log: out.Logger(), Scarce: func() { heard++ }})
+		l.free = func(dir string) (int64, error) {
+			if dir != l.o.Dir {
+				t.Errorf("asked about %s", dir)
+			}
+			return x.free, x.err
+		}
+		must(t, l.Save(info))
+		must(t, l.Save(info))
+		l.o.Ending = func() bool { return true } // the official server says nothing when it stops
+		must(t, l.Save(info))
+		must(t, l.Close())
+		out.Close()
+		want := 0
+		if x.told {
+			want = 2
+		}
+		if n := strings.Count(lines.String(), "WARN]: Low disk space! Might not be able to save the world."); n != want || heard != want {
+			t.Errorf("%+v: %d lines in the log and %d calls, want %d", x, n, heard, want)
+		}
+	}
+}

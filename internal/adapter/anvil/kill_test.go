@@ -83,7 +83,7 @@ func TestSaveUntilKilled(t *testing.T) {
 	}
 	for {
 		var images []*world.Image
-		picked := rng.Perm(killedChunks)[:1+rng.IntN(6)]
+		picked := rng.Perm(killedChunks)[:1+rng.IntN([]int{6, killedChunks}[rng.IntN(2)])]
 		for _, i := range picked {
 			numbers[i]++
 			c, entities := numbered(t, f, i, numbers[i])

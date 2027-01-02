@@ -76,7 +76,11 @@ func strikes(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 // hits is strikes of somebody whose arm nobody sees moving, such as those that bite. A mob that has fallen by d.n blocks may smash.
 func hits(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	r := s.roomOf(e)
-	if o := r.ents.ByID(d.other); !s.blows(r, e, m, o, float64(d.n)) && d.n > 0 && s.still(r, e, m) {
+	o := r.ents.ByID(d.other)
+	if _, cube := m.Nature.(*Slime); cube && s.Mates(o, e) {
+		return
+	}
+	if !s.blows(r, e, m, o, float64(d.n)) && d.n > 0 && s.still(r, e, m) {
 		edit(e, func(b *entity.Body) { b.Vel.Y = d.at.Y }) // it falls on
 		m.cushion = nil
 	}
@@ -103,7 +107,7 @@ func (s *Entities) blows(r *room, e *entity.Entity, m *Mob, o *entity.Entity, fa
 		return false
 	}
 	if alive(o) && (m.kind == nil || !m.kind.flings) {
-		s.shove(o, e, s.punch(weapon, o, src, float32(m.Value(s.known.attackPush))))
+		s.shove(o, e, s.punch(weapon, o, src, float32(m.Value(s.known.attackPush))), ShovedByHit)
 	}
 	if smash && s.in(r, o) && s.still(r, e, m) {
 		s.quakes(e, o, fallen > deepSmash)
@@ -130,13 +134,13 @@ func kindles(s *Entities, e *entity.Entity, m *Mob, victim *entity.Entity) {
 }
 
 // shove pushes a being the way its attacker looks.
-func (s *Entities) shove(o, by *entity.Entity, points float32) {
+func (s *Entities) shove(o, by *entity.Entity, points float32, why Shove) {
 	l := LivingOf(o)
 	if points <= 0 || l == nil {
 		return
 	}
 	sin, cos := math.Sincos(float64(by.Body.Rot.Yaw) * math.Pi / 180)
-	s.Knock(o, l, by, ShovedByHit, float64(points)*pushShare, sin, -cos)
+	s.Knock(o, l, by, why, float64(points)*pushShare, sin, -cos)
 }
 
 // Reaches reports whether a player is close enough to an entity to touch it.
@@ -323,7 +327,7 @@ func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
 		}
 	}
 	if alive(e) {
-		s.shove(e, p.Entity, x.push)
+		s.shove(e, p.Entity, x.push, ShovedByHit)
 	}
 	if x.push > 0 && !s.roomOf(p.Entity).set.KeepSprint {
 		s.SetSprinting(p, false)
@@ -413,7 +417,7 @@ func (s *Entities) sweepAside(p *Player, e *entity.Entity, x *blow) {
 	})
 	for _, o := range near {
 		if s.in(r, o) && s.in(r, p.Entity) && s.Hurt(o, src, s.sharpened(x.weapon, o, src, hit)*x.force) && s.in(r, o) {
-			s.shove(o, p.Entity, 0.8)
+			s.shove(o, p.Entity, 0.8, ShovedBySweep)
 			s.aftermath(o, src, x.weapon)
 		}
 	}

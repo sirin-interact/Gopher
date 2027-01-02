@@ -138,7 +138,7 @@ func TestNothingWithoutListeners(t *testing.T) {
 			"crack":      func() { beings.Cracking(it, p.Entity, &amount) },
 			"rolling":    func() { beings.Rolls() },
 			"fishing":    func() { beings.Fishing(p, &catch) },
-			"bed":        func() { beings.Resting(p, geom.BlockPos{}, entities.Sleeps) },
+			"bed":        func() { beings.Resting(p, geom.BlockPos{}, entities.Sleeps, false) },
 			"passage":    func() { r.api.Porting(p, &way, entities.ThroughEnd) },
 			"open":       func() { windows.Opening(w, &message) },
 			"click":      func() { windows.Clicking(w, inventory.Click{}, 0) },
@@ -176,7 +176,7 @@ func TestNothingWithoutListeners(t *testing.T) {
 			"effect": func() {
 				beings.Afflicting(it, entities.Effect{}, entities.Effect{Ticks: 1}, entities.Affliction{}, true)
 			},
-			"new cloud":   func() { beings.Lingering(it, it, nil) },
+			"new cloud":   func() { beings.Lingering(it, it, nil, new(bool)) },
 			"cloud":       func() { beings.Clouding(it, nil) },
 			"merging":     func() { beings.Merging(it, it) },
 			"vanishing":   func() { beings.Vanishing(it) },
@@ -200,7 +200,7 @@ func TestNothingWithoutListeners(t *testing.T) {
 			"dream":       func() { beings.Dreaming(p) },
 			"sated":       func() { beings.Sated(p, 1) },
 			"effort":      func() { beings.Tiring(p, entities.Sprinting, 1) },
-			"restless":    func() { r.api.Restless(p, geom.BlockPos{}, entities.NotNow, &note) },
+			"restless":    func() { r.api.Restless(p, geom.BlockPos{}, entities.NotNow, true, &note) },
 			"decoration":  func() { r.api.Decorated(p, message) },
 			"sights":      func() { r.api.tellSights() },
 			"keys":        func() { r.api.Pressing(p, 1) },

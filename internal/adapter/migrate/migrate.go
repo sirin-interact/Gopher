@@ -39,6 +39,8 @@ type Options struct {
 	Settings      []string // remarks about the configuration, for the report
 
 	Log log.Logger
+	// Moving, when it is there, is called before a world from before 26.1 gets its new folders, and what it returns afterwards.
+	Moving func() (end func(error))
 
 	before func(stage string) error // each rename and each deletion, for tests
 }
@@ -172,7 +174,7 @@ func (t *takeover) begin(ctx context.Context, w origin, r *record, convert bool)
 	return files, nil
 }
 
-func (t *takeover) takeOver(ctx context.Context, w origin, convert, isKnown bool) error {
+func (t *takeover) takeOver(ctx context.Context, w origin, convert, isKnown bool) (err error) {
 	if err := t.lock(w.suffixes()); err != nil {
 		return err
 	}
@@ -186,6 +188,10 @@ func (t *takeover) takeOver(ctx context.Context, w origin, convert, isKnown bool
 	}
 	if !convert {
 		return t.conclude(ctx, r)
+	}
+	if w.old && t.Version.Data >= store.NewFolders && t.Moving != nil {
+		end := t.Moving()
+		defer func() { end(err) }()
 	}
 	if w.oldest < t.Version.Data {
 		t.Log.Infof("Converting the world to Minecraft %s. Older versions cannot open it afterwards, only the backup", t.Version.Name)

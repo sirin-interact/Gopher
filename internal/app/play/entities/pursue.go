@@ -22,9 +22,9 @@ type pursuit struct {
 
 const mostFailed = 4 // ways in a row that make a being less eager
 
-// chase brings a being closer to somebody who may move. Goals call it in each tick in which they want that.
+// chase brings a being closer to somebody who may move. Goals call it in each tick in which they want that. One in the air waits until it stands.
 func (t *thought) chase(o *entity.Entity, pace float64, reach int32) {
-	if t.looksFor(o) {
+	if (t.glides(o.Body.Pos) || !t.aloft()) && t.looksFor(o) {
 		t.headsFor(o, pace, reach)
 	}
 }
@@ -188,9 +188,12 @@ func (f *fighting) begins(t *thought, whom func(*thought) *entity.Entity) bool {
 	return true
 }
 
-// goesOn reports whether a being that fights still does.
+// goesOn reports whether a being that fights still does. Those that do not stop at the end of their way do so at once after somebody outside of their home.
 func (f *fighting) goesOn(t *thought, o *entity.Entity) bool {
-	return o != nil && (f.stays || f.ready || t.walking())
+	if o == nil || f.stays && t.homestead().shuts(blockAt(o.Body.Pos), false) {
+		return false
+	}
+	return f.stays || f.ready || t.walking()
 }
 
 // strikes reports whether a being that fights hits its target now.

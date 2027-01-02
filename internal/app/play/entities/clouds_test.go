@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -162,6 +163,125 @@ func TestOwnEffectsOfItems(t *testing.T) {
 				}
 			}
 			b.exit(cow, entity.Discarded)
+		}
+	})
+}
+
+// passersby counts how many a cloud is about to touch each time that plugins hear of it.
+type passersby struct {
+	Quiet
+	heard map[int]int
+}
+
+func (x *passersby) Clouding(_ *entity.Entity, near []*entity.Entity) []*entity.Entity {
+	x.heard[len(near)]++
+	return near
+}
+
+// TestPluginsHearOfCloudsInEveryRound compares with Paper 1.21.11 and 26.4.1: every five ticks while somebody is in the box of a cloud.
+func TestPluginsHearOfCloudsInEveryRound(t *testing.T) {
+	onEveryMeadow(t, func(t *testing.T, b *lab) {
+		x := &passersby{heard: map[int]int{}}
+		b.env.Listener = x
+		cloud := b.lay(t, "area_effect_cloud", 0.5, 64, 0.5)
+		c := cloud.Logic.(*Cloud)
+		c.Lasts, c.Waits, c.Pauses = 400, 0, 40
+		c.list = []Effect{{ID: b.effect("speed"), Ticks: 100}} // plugins do not hear of others
+		b.pass(20)
+		equal(t, "heard without anybody", len(x.heard), 0)
+		_, m := b.put("pig", 0.5, 64, 0.5)
+		m.Still = true
+		b.pass(80)
+		equal(t, "heard with a pig", fmt.Sprint(x.heard), "map[0:14 1:2]")
+	})
+}
+
+// Measured: a mob that is older than the cloud, potion or arrow has had its turn already in the tick in which it gets the effect. Players
+// have theirs at the end.
+func TestEffectsLastATickLongerForOlderMobs(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		luck := b.effect("luck")
+		given := func(name string) *entity.Entity {
+			potion := b.env.Items.With(b.one(key.MC(name)), b.data.ID(components, "minecraft:potion_contents"),
+				nbt.NewCompound().Put("custom_effects", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("id", "minecraft:luck").Put("duration", int32(300)))))
+			if name == "tipped_arrow" {
+				name = "arrow"
+			}
+			return b.Shoot(b.level, Shot{Kind: b.Types.ID(key.MC(name)), Item: potion, At: geom.Vec3{X: 0.5, Y: 67, Z: 0.5}, Way: geom.Vec3{Y: -1}, Force: 0.5})
+		}
+		cloud := func() *entity.Entity {
+			return b.load(t, "area_effect_cloud", geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, "Radius", float32(2), "Duration", int32(40), "WaitTime", int32(5), "potion_contents",
+				nbt.NewCompound().Put("custom_effects", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("id", "minecraft:luck").Put("duration", int32(300)))))
+		}
+		for _, x := range []struct {
+			what  string
+			from  func() *entity.Entity
+			ticks int32
+		}{{"cloud", cloud, 300}, {"splash", func() *entity.Entity { return given("splash_potion") }, 300}, {"arrow", func() *entity.Entity { return given("tipped_arrow") }, 37}} {
+			for _, who := range []string{"older", "younger", "player"} {
+				var from, e *entity.Entity
+				if who == "younger" {
+					from = x.from()
+				}
+				if e, _ = b.put("pig", 0.5, 64, 0.5); who == "player" {
+					b.exit(e, entity.Discarded)
+					p, _ := b.join("Anna", 0.5, 64, 0.5)
+					e = p.Entity
+				}
+				if from == nil {
+					from = x.from()
+				}
+				l, want := LivingOf(e), x.ticks
+				if who != "older" {
+					want--
+				}
+				b.until(x.what+" reaches the "+who, 30, func() bool { return l.Effect(luck) > 0 })
+				for _, a := range l.Effects() {
+					equal(t, fmt.Sprintf("ticks left of a %s for the %s", x.what, who), a.Ticks, want)
+				}
+				b.pass(1)
+				for _, a := range l.Effects() {
+					equal(t, fmt.Sprintf("a tick later, %s, %s", x.what, who), a.Ticks, want-1)
+				}
+				if alive(from) {
+					b.exit(from, entity.Discarded)
+				}
+				if p, ok := b.playerOf(e); ok {
+					b.Leave(p)
+				} else {
+					b.exit(e, entity.Discarded)
+				}
+			}
+		}
+	})
+}
+
+// Measured on the official server: a cloud gets smaller with everybody it touches, and may be too small for the next one.
+func TestCloudsShrinkWhileTheyTouch(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		b.place(-8, 63, -8, 8, 63, 8, "stone")
+		for _, c := range []struct {
+			far     float64
+			touched int
+		}{{2, 1}, {1.5, 2}, {0.6, 4}} {
+			var husks []*Mob
+			for i := range 4 {
+				_, m := b.put("husk", 0.5+c.far*float64(i%2*2-1), 64, 0.5+c.far*float64(i/2*2-1))
+				m.Still = true
+				husks = append(husks, m)
+			}
+			b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:lingering_potion"), Item: b.potion("lingering_potion", "swiftness"), At: geom.Vec3{X: 0.5, Y: 67, Z: 0.5}, Way: geom.Vec3{Y: -1}, Force: 0.6})
+			b.pass(50)
+			n := 0
+			for _, m := range husks {
+				if len(m.ailments) > 0 {
+					n++
+				}
+			}
+			equal(t, fmt.Sprintf("touched at %v", c.far), n, c.touched)
+			for _, e := range b.all() {
+				b.exit(e, entity.Discarded)
+			}
 		}
 	})
 }

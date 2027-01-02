@@ -320,8 +320,11 @@ func New(o Options) (*Game, error) {
 	}
 	g.publisher = publish.New(publish.Options{
 		Data: o.Data, Codec: o.Codec, Framer: o.Framer, Network: o.Network, Looks: looks{g.entities}, Workers: o.Pool.Workers(), SendRate: o.SendRate, Log: o.Log,
-		Chunks: g.chunks.Viewers(func(l *tick.Level) int { return g.land(l).settings.Simulation }),
-		Reach:  func(l *tick.Level, kind registry.ID) int32 { return g.land(l).settings.Reach(kind) },
+		Chunks: g.chunks.Viewers(func(l *tick.Level) int {
+			view, simulation := realm{g}.Reach(l)
+			return int(min(view, simulation))
+		}),
+		Reach: func(l *tick.Level, kind registry.ID) int32 { return g.land(l).settings.Reach(kind) },
 		Height: func(l *tick.Level, kind registry.ID) int32 {
 			if height := g.land(l).settings.Height; height != nil {
 				return height(kind)

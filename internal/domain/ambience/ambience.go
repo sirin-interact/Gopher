@@ -159,6 +159,25 @@ func (r *Reader) Attribute(name key.Key) *Attribute {
 // Everywhere reports whether an attribute has the same value in all biomes of a dimension.
 func (a *Attribute) Everywhere() bool { return len(a.biomes) == 0 }
 
+// Beyond reports whether a dimension type or its timelines say something about an attribute, and not only biomes.
+func (a *Attribute) Beyond(dimension registry.ID) bool {
+	in := func(n int) bool { return dimension >= 0 && int(dimension) < n }
+	return in(len(a.lands)) && a.lands[dimension].said || in(len(a.lines)) && len(a.lines[dimension]) > 0
+}
+
+// Hour numbers the keyframes that hold. An attribute without anything in between has the same values at times with the same number.
+func (a *Attribute) Hour(at *Scene) (n int) {
+	if at.Clock == nil || at.Dimension < 0 || int(at.Dimension) >= len(a.lines) {
+		return 0
+	}
+	for i := range a.lines[at.Dimension] {
+		t := &a.lines[at.Dimension][i]
+		_, frame := t.reached(at.Clock(t.clock))
+		n = n*(len(t.frames)+1) + frame + 1
+	}
+	return n
+}
+
 // Is reports whether an attribute is on.
 func (a *Attribute) Is(at *Scene) bool { return a.at(at).on }
 

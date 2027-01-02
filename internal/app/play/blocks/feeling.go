@@ -8,10 +8,15 @@ import (
 
 // Settles returns what becomes of a block that is put somewhere, air when it breaks at once, and whether it can be there.
 func (b *Blocks) Settles(l *tick.Level, at geom.BlockPos, s registry.State) (registry.State, bool) {
+	s = b.of(l).settle(at, s)
+	return s, b.Stands(l, at, s)
+}
+
+// Stands reports whether a block can be somewhere, as it is.
+func (b *Blocks) Stands(l *tick.Level, at geom.BlockPos, s registry.State) bool {
 	lvl := b.of(l)
-	s = lvl.settle(at, s)
 	k := lvl.kind(s)
-	return s, k.stands == nil || k.stands(lvl, at, s)
+	return k.stands == nil || k.stands(lvl, at, s)
 }
 
 // Powered reports whether redstone lights TNT at a place, or what is there gives power itself.

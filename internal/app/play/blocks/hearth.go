@@ -254,7 +254,9 @@ func runBeacon(l *level, p pos, s state, e *world.BlockEntity) {
 		return
 	}
 	was := d.levels
-	if d.levels = 0; l.beamed(p) {
+	if j := l.surveyed(p, s, checkBeacon); j != nil {
+		d.levels = j.value
+	} else if d.levels = 0; l.beamed(p) {
 		d.levels = l.pyramid(p)
 	}
 	switch {
@@ -374,7 +376,7 @@ func (d *conduit) ClientData() *nbt.Compound {
 	return all
 }
 
-func runConduit(l *level, p pos, _ state, e *world.BlockEntity) {
+func runConduit(l *level, p pos, s state, e *world.BlockEntity) {
 	d, ok := e.Data.(*conduit)
 	if !ok {
 		return
@@ -395,7 +397,12 @@ func runConduit(l *level, p pos, _ state, e *world.BlockEntity) {
 		}
 		return
 	}
-	frame := l.conduitFrame(p)
+	var frame int32
+	if j := l.surveyed(p, s, checkConduit); j != nil {
+		frame = j.value
+	} else {
+		frame = l.conduitFrame(p)
+	}
 	if awake := frame >= conduitFrame; awake != d.awake {
 		if d.awake, d.murmurs = awake, now; !d.loaded {
 			l.sound(p, oneOf(awake, l.b.sounds.ConduitOn, l.b.sounds.ConduitOff), 1, 1, 0)

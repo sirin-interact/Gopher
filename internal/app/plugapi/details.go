@@ -163,11 +163,17 @@ func (b beings) Wearing(p *entities.Player, st item.Stack, gear uint8, usual, po
 	return x.Points
 }
 
+const given = -2 // instead of an orb: by a plugin
+
 func (b beings) Mending(p *entities.Player, orb *entity.Entity, st item.Stack, gear uint8, uses int32, points *int32) bool {
 	if !b.bus.Wants(event.KindItemWear) {
 		return true
 	}
-	x := event.ItemWear{P: idOf(p.Entity), It: st, Slot: gear, Orb: b.partedOf(orb), Usual: uses, Points: *points}
+	from := int32(given)
+	if orb != nil {
+		from = b.partedOf(orb)
+	}
+	x := event.ItemWear{P: idOf(p.Entity), It: st, Slot: gear, Orb: from, Usual: uses, Points: *points}
 	b.bus.Fire(&x)
 	*points = x.Points
 	return !x.Cancelled
@@ -225,7 +231,7 @@ func (b beings) Afflicting(e *entity.Entity, was, now entities.Effect, x entitie
 	return v.Replace, !v.Cancelled
 }
 
-func (b beings) Lingering(potion, cloud, victim *entity.Entity) bool {
+func (b beings) Lingering(potion, cloud, victim *entity.Entity, bare *bool) bool {
 	if !b.bus.Wants(event.KindCloud) {
 		return true
 	}
@@ -233,6 +239,7 @@ func (b beings) Lingering(potion, cloud, victim *entity.Entity) bool {
 		_, at, face := landing(potion)
 		x := event.Cloud{ID: idOf(cloud), Potion: idOf(potion), Hit: idOf(victim), Block: at, Face: face}
 		b.bus.Fire(&x)
+		*bare = *bare || x.Bare
 		return !x.Cancelled
 	})
 }

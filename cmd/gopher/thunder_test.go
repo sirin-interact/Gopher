@@ -116,9 +116,12 @@ func (x *eavesdropper) commandBlocks() {
 	x.sets(rail, "activator_rail[powered=true]")
 	x.order("summon minecraft:command_block_minecart %d %d %d {Command:\"say from a cart\"}", rail.X, rail.Y, rail.Z)
 	x.hears("Heard ServerCommandEvent say from a cart by a minecart")
+	x.alice.hears("chat.type.announcement @ from a cart")
 	cart := x.alice.sees("minecraft:command_block_minecart")
 	x.alice.must("change the minecart", x.alice.ProgramCart(cart.ID, "say changed", true))
 	x.hears("Heard ServerCommandEvent say changed by a minecart")
+	x.alice.must("give it a command of a plugin", x.alice.ProgramCart(cart.ID, "/ear who", true))
+	x.hears("Asked by @ true false")
 	x.order("kill @e[type=!player]")
 
 	x.order("gamemode survival Alice")

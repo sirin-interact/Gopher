@@ -43,6 +43,8 @@ func (e *VersionError) Error() string {
 // Older reports whether the world can be upgraded.
 func (e *VersionError) Older() bool { return e.Have < e.Want }
 
+const scarce = 64 << 20 // bytes
+
 type Options struct {
 	Dir  string // folder of the level
 	Data *registry.Data
@@ -56,6 +58,10 @@ type Options struct {
 	Upgrader port.Upgrader
 	Links    Links
 	Log      log.Logger
+	// Scarce, when it is there, hears that a save found the disk almost full. Any goroutine.
+	Scarce func()
+	// Ending, when it is there, reports whether the server stops. Its last saves do not look at the disk.
+	Ending func() bool
 }
 
 // Level implements port.LevelStore. Saved data has the names and form of 26.x also on 1.21.11, which keeps part of it in level.dat.
@@ -71,6 +77,7 @@ type Level struct {
 	levels map[string]*nbt.Compound // Data of level.dat by folder. Only 1.21.11 on Paper has more than one
 	drafts drafts
 	ids    worldIDs
+	free   func(dir string) (bytes int64, err error)
 }
 
 // worldIDs has a lock of its own, because players are saved while level.dat is.
@@ -120,7 +127,7 @@ var _ port.LevelStore = (*Level)(nil)
 
 func NewLevel(o Options) *Level {
 	o.Dir = filepath.Clean(o.Dir)
-	return &Level{o: o, version: o.Data.Version.Data, layout: findLayout(o.Dir, o.Data.Version.Data)}
+	return &Level{o: o, version: o.Data.Version.Data, layout: findLayout(o.Dir, o.Data.Version.Data), free: filesys.Free}
 }
 
 // Folder returns the folder of a dimension, in which region, entities and poi are.
@@ -423,12 +430,26 @@ func (l *Level) readApart(i *port.LevelInfo) error {
 	return nil
 }
 
+// noteSpace warns since 26.1, as the game does whenever it saves and does not stop.
+func (l *Level) noteSpace() {
+	if l.version < NewFolders || l.o.Ending != nil && l.o.Ending() {
+		return
+	}
+	if free, err := l.free(l.o.Dir); err == nil && free < scarce {
+		l.o.Log.Warnf("Low disk space! Might not be able to save the world.")
+		if l.o.Scarce != nil {
+			l.o.Scarce()
+		}
+	}
+}
+
 // Save writes level.dat. The caller sets "initialized" in info.Raw once the spawn of a new world is chosen. Others get their turn between two
 // files, and worlds that were dropped meanwhile are left out. One that cannot be written does not stop the others.
 func (l *Level) Save(info *port.LevelInfo) error {
 	if int(info.Difficulty) >= len(difficulties) {
 		return fmt.Errorf("save world %s: unknown difficulty %d", l.o.Dir, info.Difficulty)
 	}
+	l.noteSpace()
 	errs := []error{l.settleAll()}
 	others, err := l.saveLevel(info)
 	if errors.Is(err, ErrClosed) {

@@ -18,6 +18,7 @@ Look into `logs/latest.log` first. Most problems are named there, near the start
 | `... has held up the server 3 times in ...` | A plugin takes longer than a whole tick again and again, often because it reads or writes files or a database while everybody waits. The end of the line says when. Look for a setting or an update of the plugin. |
 | `... has not returned for 10 seconds` | A plugin hangs. The line names it. After 60 seconds Gopher ends the plugins and starts them again. |
 | `The memory for chunks is nearly full` | New chunks wait until others are no longer needed. Lower `view-distance`, or give the server more memory, see [memory](getting-started.md#memory). |
+| `Low disk space! Might not be able to save the world.` | Since Minecraft 26.1, when a save finds less than 64 MiB free where the world is. Make room soon. |
 | `The plugin host is gone` | The Java process of the plugins has ended, often from a lack of memory. Gopher saves, starts it again and lets the players back in. |
 | `Wrote a crash report to ...` | An error in Gopher. The worlds were saved. Please report it with the file. |
 

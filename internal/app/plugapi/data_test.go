@@ -43,7 +43,7 @@ func testData() *registry.Data {
 	slices.Sort(menu)
 	for name, entries := range map[string][]string{
 		"menu": menu, "worldgen/biome": {"plains", "desert"}, "world_clock": {"overworld", "the_end"}, "particle_type": {"block", "flame"},
-		"mob_effect": {"speed", "slowness"}, "cow_variant": {"cold", "warm"}, "chat_type": {"chat"}, "block_entity_type": {"chest"},
+		"mob_effect": {"speed", "slowness"}, "cow_variant": {"cold", "warm"}, "chat_type": {"chat"}, "block_entity_type": {"chest"}, "dialog": {"server_links"},
 	} {
 		itemtest.Registry(d, "minecraft:"+name, entries)
 	}

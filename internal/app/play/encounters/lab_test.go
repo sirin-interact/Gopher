@@ -267,7 +267,7 @@ func (b *lab) start(from *disk) {
 	spells, _ := b.goods.Loot.Spells()
 	b.ents = must(entities.New(entities.Env{
 		Data: b.data, Items: b.goods.Items, Rules: b, Audience: crowd{b}, Listener: b.s.Beings(b.ears), Spells: spells, Loot: b.goods.Loot, Sky: sky{}, Blasts: blasts{b}, Ground: blasts{b},
-		Component: b.codec.Component, Active: b.active, Warn: func(err error) { b.t.Error(err) }, Seed: 5 + b.starts, Wild: entities.Wild{Village: b.s.Village, Team: func(e *entity.Entity) string { return b.teams[e.ID] }},
+		Component: b.codec.Component, Active: b.active, Warn: func(err error) { b.t.Error(err) }, Seed: 5 + b.starts, Wild: entities.Wild{Village: b.s.Village, Team: func(e *entity.Entity) string { return b.teams[e.ID] }, Peace: b.peace},
 		Edges: func(*tick.Level) (west, north, east, south float64) {
 			return b.ends.West, b.ends.North, b.ends.East, b.ends.South
 		},
@@ -569,3 +569,8 @@ func (b *lab) shoot(by *entity.Entity, at, way geom.Vec3, force float32) *entity
 func at(x, y, z float64) geom.Vec3 { return geom.Vec3{X: x, Y: y, Z: z} }
 
 func pos(x, y, z int32) geom.BlockPos { return geom.BlockPos{X: x, Y: y, Z: z} }
+
+// peace says that no team hurts its own.
+func (b *lab) peace(e, by *entity.Entity) bool {
+	return b.teams[e.ID] != "" && b.teams[e.ID] == b.teams[by.ID]
+}

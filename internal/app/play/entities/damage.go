@@ -109,7 +109,7 @@ type hurt struct {
 	ignoresResistance, ignoresShields        bool
 	ignoresEnchantments, ignoresInvulnerable bool
 	ignoresCooldown, noKnockback             bool
-	onHelmet, blast                          bool
+	onHelmet, blast, deepest                 bool
 }
 
 var painSounds = map[string]key.Key{
@@ -144,7 +144,7 @@ func (s *Entities) readDamageTypes() {
 			"bypasses_armor": &h.ignoresArmor, "bypasses_effects": &h.ignoresEffects, "bypasses_resistance": &h.ignoresResistance, "bypasses_shield": &h.ignoresShields,
 			"bypasses_enchantments": &h.ignoresEnchantments, "bypasses_invulnerability": &h.ignoresInvulnerable,
 			"bypasses_cooldown": &h.ignoresCooldown, "no_knockback": &h.noKnockback,
-			"damages_helmet": &h.onHelmet, "is_explosion": &h.blast,
+			"damages_helmet": &h.onHelmet, "is_explosion": &h.blast, "always_most_significant_fall": &h.deepest,
 		} {
 			*to = s.data.Tagged(damageTypes, "minecraft:"+tag, id)
 		}
@@ -199,6 +199,10 @@ func (s *Entities) Hurt(e *entity.Entity, src Source, amount float32) bool {
 
 // Blow is Hurt by an explosion. It reports whether e may fly away: not when a listener protects it from the damage.
 func (s *Entities) Blow(e *entity.Entity, src Source, amount float32) bool {
+	_, cart := entityLogic[*Cart](src.Direct)
+	if (cart || LivingOf(src.Direct) != nil) && s.Mates(e, src.Direct) {
+		return true
+	}
 	s.protected = nil
 	s.Hurt(e, src, amount)
 	return s.protected != e
@@ -429,8 +433,10 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 		l.lastHurt = max(l.lastHurt-blocked, 0)
 		harm.Taken, harm.Blocked = harm.Taken-blocked, true
 	}
-	if p, ok := e.Logic.(*Player); ok {
-		s.WakeUp(p)
+	if p, ok := e.Logic.(*Player); ok && p.sleeps {
+		if s.WakeUp(p); !p.sleeps {
+			p.rose = 0 // it is wide awake at once
+		}
 	}
 	m, mob := e.Logic.(*Mob)
 	if s.angers(e, src.Type) {
@@ -447,13 +453,13 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	}
 	s.credit(e, l, src.By)
 	if LivingOf(src.By) != nil && !s.data.Tagged(damageTypes, "minecraft:no_anger", src.Type) {
-		l.hurtBy, l.hurtAt = src.By.UUID, e.Age
+		l.hurtBy, l.hurtAt, l.hearsay = src.By.UUID, e.Age, false
 	}
 	if s.dreaded(e, src.Type) {
 		l.scared = e.Age + fright
 	}
 	if mob {
-		m.mind.idle = 0
+		m.mind.idle, m.Love = 0, 0
 	}
 	if src.kindles > 0 { // before it dies, or its meat would be raw
 		spark := Spark{By: src.By}
@@ -474,6 +480,7 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	if s.wounded(e, &hit); alive(e) && !hit.Unseen {
 		s.tells(e, l, &hit)
 	}
+	e = s.followed(e) // a plugin may have sent it into another world
 	if !alive(e) || l.Dead() && !ends {
 		return true // what the hit has set off has ended it already
 	}
@@ -630,20 +637,20 @@ const (
 	footing   = 0.5 // blocks below the feet where the ground slows a being down
 )
 
-// paceOf is the speed that a being has before a push. That of a player follows from where its client went last.
+// paceOf is the speed that a being has before a push. A player in the air has that of its last step, and the ground holds the others.
 func (s *Entities) paceOf(e *entity.Entity) geom.Vec3 {
 	v := e.Body.Vel
 	p, ok := e.Logic.(*Player)
 	if !ok || v != (geom.Vec3{}) || p.Abilities.Flying || p.Vehicle != 0 || p.fluids.Water > 0 || p.Flag(s.known.flags, flagGliding) {
 		return v
 	}
-	var went float64
+	y := -fallSpeed * airDrag
 	if !e.Body.OnGround {
-		if went = p.went.Y; went == 0 {
-			went = p.pace.Y
+		if y = p.went.Y; y == 0 {
+			y = p.pace.Y
 		}
 	}
-	return geom.Vec3{X: p.sway.vel.X, Y: (went - fallSpeed) * airDrag, Z: p.sway.vel.Z}
+	return geom.Vec3{X: p.sway.vel.X, Y: y, Z: p.sway.vel.Z}
 }
 
 // slipUnder returns the friction of what a being stands on.

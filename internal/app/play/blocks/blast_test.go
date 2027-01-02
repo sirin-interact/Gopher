@@ -141,6 +141,20 @@ func TestFallingBlocksThatHoverOrVanish(t *testing.T) {
 	}
 }
 
+// Commands may leave the namespace of a block out, in every spelling.
+func TestBlocksWithoutNamespace(t *testing.T) {
+	s := newScene(t)
+	for _, said := range []string{`{x:{Name:anvil}}`, `{x:{id:anvil}}`, `{x:anvil}`, `{x:{Name:"minecraft:anvil"}}`} {
+		v, err := nbt.Parse(said)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := readState(s.b.table, v.(*nbt.Compound), "x"); got != s.state("anvil") {
+			t.Errorf("%s is %v", said, got)
+		}
+	}
+}
+
 // TestFallingBlocksThatLast lets one hover for longer than others stay, and fall out of the world after that.
 func TestFallingBlocksThatLast(t *testing.T) {
 	for _, lasts := range []bool{false, true} {
@@ -197,7 +211,6 @@ func TestBodiesSlideDownHoney(t *testing.T) {
 	})
 }
 
-// Whoever gives them new data takes their logic away.
 func TestBodiesGoOnWithNewData(t *testing.T) {
 	s := newScene(t).floor()
 	s.put(p3(0, 12, 0), "sand")
@@ -208,9 +221,8 @@ func TestBodiesGoOnWithNewData(t *testing.T) {
 		t.Fatalf("%d bodies", len(s.l.bodies))
 	}
 	for _, e := range s.l.bodies {
-		renew(e)
-		if e.Type == s.b.known.primed {
-			e.Extra.Put("fuse", int16(10))
+		if renew(e); e.Type == s.b.known.primed {
+			renew(e, "fuse", int16(10))
 		}
 	}
 	s.run(9)
@@ -229,10 +241,54 @@ func TestBodiesGoOnWithNewData(t *testing.T) {
 }
 
 // renew gives an entity its own data again, like a command does.
-func renew(e being) {
-	e.Extra = nbt.NewCompound()
-	e.Logic.(interface{ Save(*nbt.Compound) }).Save(e.Extra)
-	e.Logic = nil
+func renew(e being, more ...any) {
+	saved := nbt.NewCompound()
+	e.Logic.(interface{ Save(*nbt.Compound) }).Save(saved)
+	for i := 0; i < len(more); i += 2 {
+		saved.Put(more[i].(string), more[i+1])
+	}
+	e.Logic.(interface{ Reread(*nbt.Compound) }).Reread(saved)
+}
+
+// TestWrittenBodiesGoOn has a plugin that writes the data of what falls in every tick. It hangs in a cobweb all the same, TNT knows that it came through
+// a portal, and an ominous item falls in time.
+func TestWrittenBodiesGoOn(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		if d.ID("minecraft:block", "minecraft:cobweb") == registry.None {
+			t.Skip("no cobwebs")
+		}
+		for _, written := range []bool{false, true} {
+			s := sceneOf(t, d, "minecraft:overworld").floor()
+			for x := range int32(2) {
+				s.fill(p3(x, 3, 0), p3(x, 4, 0), "cobweb")
+			}
+			at := func(x float64) geom.Vec3 { return geom.Vec3{X: x + 0.5, Y: 4.5, Z: 0.5} }
+			sand := s.crowd.Spawn(nil, s.b.known.falling, at(0), geom.Vec3{}, &Falling{State: s.state("sand"), Ticks: 1})
+			tnt := s.crowd.Spawn(nil, s.b.known.primed, at(1), geom.Vec3{}, &Primed{Fuse: 60, State: s.b.known.tnt})
+			omen := s.crowd.Spawn(nil, s.b.known.omen, at(2), geom.Vec3{}, &Omen{After: 20, trial: true})
+			for _, e := range []being{sand, tnt, omen} {
+				s.b.Track(s.l.Level, e)
+			}
+			tnt.Logic.(*Primed).Travels()
+			for range 30 {
+				for _, e := range []being{sand, tnt, omen} {
+					if written && e.Removed == entity.Alive {
+						renew(e)
+					}
+				}
+				s.run(1)
+			}
+			if sand.Body.Pos.Y < 4 || tnt.Body.Pos.Y < 4 {
+				t.Errorf("written %v: sand falls through cobwebs to %.3f and TNT to %.3f", written, sand.Body.Pos.Y, tnt.Body.Pos.Y)
+			}
+			if p := tnt.Logic.(*Primed); !p.passed || p.Fuse != 30 {
+				t.Errorf("written %v: TNT has a fuse of %d ticks and came through a portal: %v", written, p.Fuse, p.passed)
+			}
+			if omen.Removed == entity.Alive || !omen.Logic.(*Omen).trial {
+				t.Errorf("written %v: an item of a trial still hangs in the air", written)
+			}
+		}
+	})
 }
 
 // A plugin gives it a yield, and a command another power later.
@@ -246,8 +302,7 @@ func TestLastPowerOfTntCounts(t *testing.T) {
 		power float32
 	}{{"yield", 6}, {"explosion_power", 1}, {"yield", 2}} {
 		e.Logic.(*Primed).Save(e.Extra)
-		e.Extra.Put(x.name, x.power)
-		e.Logic = nil
+		e.Logic.(*Primed).Reread(e.Extra.Put(x.name, x.power))
 		s.run(1)
 		if got := e.Logic.(*Primed).Power; got != x.power {
 			t.Errorf("power %v with the %s %v", got, x.name, x.power)
@@ -482,6 +537,24 @@ func TestGustsWorkBlocks(t *testing.T) {
 			t.Errorf("the listener hears of the kind %d", w.how)
 		}
 	})
+}
+
+// One of an enchantment that names no blocks is held up by all of them, as much as a real explosion.
+func TestGustsBehindWalls(t *testing.T) {
+	s := newScene(t).floor()
+	glass := []registry.ID{s.data.ID("minecraft:block", "minecraft:glass")}
+	for _, c := range []struct {
+		wall    string
+		walls   []registry.ID
+		reaches bool
+	}{{"obsidian", nil, false}, {"air", nil, true}, {"obsidian", glass, true}, {"glass", glass, false}} {
+		s.put(p3(2, 1, 0), "lever[face=floor]")
+		s.fill(p3(1, 0, -3), p3(1, 7, 3), c.wall)
+		s.b.Explode(s.l.Level, Explosion{At: geom.Vec3{X: -0.5, Y: 1.5, Z: 0.5}, Power: 3, Spares: true, Gust: 1, Works: true, Walls: c.walls})
+		if got := s.is(p3(2, 1, 0), block.Powered); got != c.reaches {
+			t.Errorf("behind %s, held up by %v: reaches the lever %t", c.wall, c.walls, got)
+		}
+	}
 }
 
 // An enchantment can let something explode that breaks blocks and pushes, but hurts nobody.
@@ -874,6 +947,87 @@ func TestBedsExplodeInTheNether(t *testing.T) {
 	}
 }
 
+// Plugins are asked while the bed is still there. Nothing but the swing is seen of a bed that they spare.
+func TestPluginsSpareBedsInTheNether(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for _, name := range []string{"white_bed", "straw_bed"} {
+			if d.ID("minecraft:block", key.MC(name)) == registry.None {
+				continue
+			}
+			for _, refuses := range []bool{true, false} {
+				x := &rude{}
+				s := sceneOf(t, d, "minecraft:the_nether", func(e *Env) { e.Listener = x }).floor()
+				p := s.player()
+				s.raw(p3(2, 1, 0), name+"[part=foot,facing=south]")
+				s.raw(p3(2, 1, 1), name+"[part=head,facing=south]")
+				foot, head, asked := s.l.get(p3(2, 1, 0)), s.l.get(p3(2, 1, 1)), 0
+				x.do = func(what string, at Place, _ *entity.Entity) {
+					if x.refuses = refuses && what == "Bursting"; what == "Bursting" {
+						if asked++; at.Pos != p3(2, 1, 1) || at.State != head || s.l.get(at.Pos) != head {
+							t.Errorf("%s: asked about %+v", name, at)
+						}
+					}
+				}
+				p.click(p3(2, 1, 0), geom.Up)
+				if spared := s.l.get(p3(2, 1, 0)) == foot && s.l.get(p3(2, 1, 1)) == head; asked != 1 || spared != refuses || len(p.slept) != 0 {
+					t.Errorf("%s: refused %t, asked %d times, and the bed is still there: %t", name, refuses, asked, spared)
+				}
+			}
+		}
+	})
+}
+
+// What a listener has put in the place of one half stays there.
+func TestHalfABedDoesNotBurst(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for _, name := range []string{"white_bed", "straw_bed"} {
+			if d.ID("minecraft:block", key.MC(name)) == registry.None {
+				continue
+			}
+			x := &rude{}
+			s := sceneOf(t, d, "minecraft:the_nether", func(e *Env) { e.Listener = x }).floor()
+			s.raw(p3(2, 1, 0), name+"[part=foot,facing=south]")
+			s.raw(p3(2, 1, 1), name+"[part=head,facing=south]")
+			x.once("Bursting", func() { s.raw(p3(2, 1, 1), "stone") })
+			s.player().click(p3(2, 1, 0), geom.Up)
+			if s.expect(p3(2, 1, 1), "stone"); s.crowd.blasts != 0 {
+				t.Errorf("half a %s bursts", name)
+			}
+		}
+	})
+}
+
+// The foot breaks with pieces while the head bursts, and clients learn where the blow came from.
+func TestPiecesOfBedsThatBurst(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for name, event := range map[string]string{"white_bed": "PARTICLES_AND_SOUND_DESTROY_BLOCK", "straw_bed": "PARTICLES_DESTROY_BLOCK"} {
+			if d.ID("minecraft:block", key.MC(name)) == registry.None || d.LevelEvents[event].Number == 0 {
+				continue
+			}
+			for _, at := range []geom.BlockPos{p3(2, 1, 0), p3(2, 1, 1)} {
+				s := sceneOf(t, d, "minecraft:the_nether").floor()
+				p := s.player()
+				s.raw(p3(2, 1, 0), name+"[part=foot,facing=south]")
+				s.raw(p3(2, 1, 1), name+"[part=head,facing=south]")
+				foot := s.l.get(p3(2, 1, 0))
+				p.click(at, geom.Up)
+				if want := (out.WorldEvent{Code: d.LevelEvents[event], Pos: p3(2, 1, 0), Data: int32(foot)}); len(s.news.happens) != 1 || s.news.happens[0] != want {
+					t.Errorf("%s clicked at %v: %+v, want %+v", name, at, s.news.happens, want)
+				}
+				if !p.swings() {
+					t.Errorf("%s clicked at %v: no swing", name, at)
+				}
+				if name == "white_bed" && (s.crowd.burst == nil || *s.crowd.burst != block.Middle(p3(2, 1, 1))) {
+					t.Errorf("%s clicked at %v: hurts from %v", name, at, s.crowd.burst)
+				}
+				if s.crowd.dropped[name] != 0 {
+					t.Errorf("%s clicked at %v: the bed is an item, too", name, at)
+				}
+			}
+		}
+	})
+}
+
 // Whoever uses them is no killer, not even his own.
 func TestNobodyIsToBlameForBedsAndAnchors(t *testing.T) {
 	for where, what := range map[key.Key]string{"minecraft:the_nether": "white_bed[part=head,facing=south]", "minecraft:overworld": "respawn_anchor[charges=1]"} {
@@ -1229,4 +1383,24 @@ func TestExplosionsSeeWhatIsThere(t *testing.T) {
 	if len(s.l.views.seen) > mostViews {
 		t.Errorf("%d views are remembered, more than %d", len(s.l.views.seen), mostViews)
 	}
+}
+
+// The speeds were measured on the official servers, after a fall of three blocks.
+func TestLitTNTOnSlime(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		want := map[string]float64{"1.21.11": -0.18109, "26.1.2": -0.18109, "26.2": -0.18362, "26.3": -0.18362, "26.4.1": -0.18362}[d.Version.Name]
+		if want == 0 {
+			t.Skip("not measured")
+		}
+		s := sceneOf(t, d, "minecraft:overworld").floor()
+		s.put(p3(0, 1, 0), "slime_block")
+		e := s.crowd.Spawn(nil, s.b.known.primed, geom.Vec3{X: 0.5, Y: 5, Z: 0.5}, geom.Vec3{}, &Primed{Fuse: 60, State: s.b.known.tnt})
+		s.b.Track(s.l.Level, e)
+		for i := 0; i < 40 && !e.Body.OnGround; i++ {
+			s.run(1)
+		}
+		if got := e.Body.Vel.Y; math.Abs(got-want) > 1e-5 {
+			t.Errorf("it is thrown back with %.5f, not %.5f", got, want)
+		}
+	})
 }

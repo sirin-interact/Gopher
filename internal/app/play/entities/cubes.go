@@ -8,8 +8,10 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 const (
@@ -115,7 +117,6 @@ type SulfurCube struct {
 	fixed int32        // the size that its health and speed are of, 0 while they are of none
 	most  int32        // what its fuse began with
 	quiet int32        // ticks until it sounds again when somebody pushes it
-	froze geom.BlockPos
 
 	hopper
 	tempted bool
@@ -136,11 +137,14 @@ const (
 )
 
 func newSulfurCube(all *sulfurTraits) *species {
-	k := &species{voice: "sulfur_cube", loud: 1, diet: "minecraft:sulfur_cube_food", act: sulfurLives, heels: -1}
+	k := &species{goals: []goal{
+		habit("cube_mob_float", walks|jumps), habit("cube_mob_keep_on_jumping", walks|jumps), habit("cube_mob_random_direction", looks),
+		habit("sulfur_cube_tempt", looks), habit("sulfur_cube_search_for_items", looks),
+	}, voice: "sulfur_cube", loud: 1, diet: "minecraft:sulfur_cube_food", ever: sulfurHolds, undying: true, act: sulfurLives, heels: -1}
 	k.nature = func() nature { return &SulfurCube{all: all, block: registry.None, Fuse: -1, size: sulfurLarge} }
 	k.hooks = hooks{
 		cube: &cube{}, gentle: true, uses: sulfurUses, shears: sulfurSheared, wards: sulfurWards, moves: sulfurRolls, moved: sulfurMoved, sound: sulfurVoice,
-		wears: func(*Mob, uint8) bool { return false }, robed: robedNever,
+		wears: func(*Mob, uint8) bool { return false }, robed: robedNever, choosy: true,
 		balks: func(_ *Entities, _ *entity.Entity, m *Mob) bool { return sulfurBlock(m) == registry.None },
 		stays: func(m *Mob) bool { return m.Nature.(*SulfurCube).Bucket }, exempt: true,
 		scale: func(m *Mob) float32 { return float32(m.Nature.(*SulfurCube).sized(m.Baby())) },
@@ -177,13 +181,14 @@ func (x *SulfurCube) save(_ *Entities, c *nbt.Compound) {
 	x.settles(c)
 }
 
+// rereads leaves the block as it was, so that fit takes back what it did when the new data have another one.
 func (x *SulfurCube) rereads(_ *Entities, fresh nature) {
 	f := fresh.(*SulfurCube)
 	if x.Fuse != f.Fuse {
 		x.Fuse, x.most = f.Fuse, f.most
 	}
 	x.Wait, x.Bucket, x.grounded, x.Homely = f.Wait, f.Bucket, f.grounded, f.Homely
-	x.size, x.young, x.fixed, x.block, x.trait = f.size, f.young, f.fixed, f.block, f.trait
+	x.size, x.young, x.fixed = f.size, f.young, f.fixed
 }
 
 func (x *SulfurCube) show(s *Entities, e *entity.Entity) {
@@ -259,6 +264,20 @@ func (x *SulfurCube) fit(s *Entities, e *entity.Entity, m *Mob) {
 			m.Modify(mod.id, mod.Modifier, true)
 		}
 	}
+	m.dwell(x.block, x.habits())
+}
+
+// habits returns what it does by itself where it gets to.
+func (x *SulfurCube) habits() (list []*loot.Habits) {
+	if x.trait == nil {
+		return nil
+	}
+	for _, h := range x.trait.habits {
+		if h.Moves() {
+			list = append(list, h)
+		}
+	}
+	return list
 }
 
 func sulfurFits(s *Entities, e *entity.Entity, m *Mob, _ *deed) { m.Nature.(*SulfurCube).show(s, e) }
@@ -281,17 +300,37 @@ func sulfurVoice(m *Mob, sound string) (name key.Key, volume, pitch float32) {
 	return name + key.Key(sound), volume, pitch
 }
 
+// sulfurHolds is what a sulfur cube does with its block, also without a will of its own.
+func sulfurHolds(t *thought) {
+	if x := t.m.Nature.(*SulfurCube); x.trait != nil {
+		t.sulfurActs(x)
+	}
+}
+
+// refills lets a sulfur cube take over a block that somebody else has put into it, before its effects are asked.
+func (t *thought) refills() bool {
+	x, ok := t.m.Nature.(*SulfurCube)
+	if !ok {
+		return false
+	}
+	if x.fits(t.m) {
+		if t.m.charms == nil {
+			t.m.charms = &charms{}
+		}
+		t.m.charms.stays(t.b.Pos)
+		return false
+	}
+	t.plan(deed{do: sulfurFits})
+	return true
+}
+
 // sulfurLives is one tick in the life of a sulfur cube: it hops around until it has swallowed a block.
 func sulfurLives(t *thought) {
 	x := t.m.Nature.(*SulfurCube)
-	if !x.fits(t.m) {
-		t.plan(deed{do: sulfurFits})
-	}
 	if x.Wait > 0 {
 		x.Wait--
 	}
 	if x.trait != nil {
-		t.sulfurActs(x)
 		return
 	}
 	if x.looks(t) {
@@ -311,14 +350,22 @@ func (t *thought) sulfurTempted(x *SulfurCube) {
 		}
 		return st.Count > 0 && t.w.s.data.Tagged(itemTypes, sulfurMeals, st.Item)
 	}
+	var feeder *Player
 	for _, g := range t.w.humans(reach) {
-		if d := between(g.at, t.b.Pos); d <= reach*reach && d < best {
+		if d := between(g.at, t.b.Pos); d <= reach*reach && d < best && t.may("sulfur_cube_tempt") {
 			if p := t.w.room.players[g.who]; likes(p.Gear[MainHand]) || likes(p.Gear[OffHand]) {
-				best, x.lure, x.tempted = d, g.at, true
+				best, feeder = d, p
 			}
 		}
 	}
-	if t.m.Baby() || x.Wait > 0 || t.w.room.ents.Count(t.w.s.known.item) == 0 || !t.w.room.griefs {
+	if feeder != nil {
+		if o := t.comesTo(feeder, false); o != nil {
+			x.lure, x.tempted = o.Body.Pos, true
+		} else {
+			best = math.Inf(1)
+		}
+	}
+	if t.m.Baby() || x.Wait > 0 || !t.may("sulfur_cube_search_for_items") || t.w.room.ents.Count(t.w.s.known.item) == 0 || !t.w.room.griefs {
 		return
 	}
 	t.w.items(entity.Grow(t.b.Box(), sulfurSees, sulfurSees, sulfurSees), func(o *entity.Entity, it *Item) bool {
@@ -375,13 +422,15 @@ func sulfurTakes(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 
 // sulfurSwallows puts a block into a cube. The one that it had falls down.
 func (s *Entities) sulfurSwallows(e *entity.Entity, m *Mob, st item.Stack) {
-	was := s.sulfurSpits(e, m)
-	s.equip(e, m, BodyArmor, st)
-	m.Nature.show(s, e)
-	s.play(e, "minecraft:entity.sulfur_cube.absorb", 1, 1, true)
-	if was.Count > 0 {
-		s.shed(e, s.Level(e), sulfurTop(e), s.hopping(), was)
+	was, l := m.Gear[BodyArmor], s.Level(e)
+	SetDropChance(e, BodyArmor, alwaysDropped) // before rearm, which may be the end of it
+	m.Stays = true
+	s.rearm(e, m, BodyArmor, st)
+	if s.Level(e) != nil {
+		m.Nature.show(s, e)
+		s.play(e, "minecraft:entity.sulfur_cube.absorb", 1, 1, true)
 	}
+	s.shed(e, l, sulfurTop(e), s.hopping(), was)
 }
 
 // sulfurTop is where the block of a cube comes out.
@@ -464,15 +513,20 @@ func sulfurUses(s *Entities, c *click) (done, swings bool) {
 		s.waves(c.p, c.slot)
 		return true, true
 	case x.trait != nil && x.trait.fuse > 0 && s.data.Tagged(itemTypes, "minecraft:creeper_igniters", c.st.Item):
-		if !s.sulfurLights(c.e, x, x.trait.fuse) {
+		l, at := s.Level(c.e), plus(middle(blockAt(c.e.Body.Pos)), geom.Vec3{Y: 0.5})
+		if !s.rule(l, "minecraft:tnt_explodes") {
+			c.p.Tell(text.Text{Value: nbt.NewCompound().Put("translate", "block.minecraft.tnt.disabled")}, true)
+			return false, false
+		}
+		if s.sulfurLights(c.e, x, x.trait.fuse); c.p.gone() || c.p.Inventory.Get(c.slot) != c.st { // also who is refused has used it
 			return false, false
 		}
 		wears, pitch := s.carries(c.st, "minecraft:max_damage"), s.rand.Float32()*0.4+0.8
 		switch heard := s.has("minecraft:frostbite"); { // up to 26.3 one hears only the fuse
 		case heard && wears:
-			s.play(c.p.Entity, "minecraft:item.flintandsteel.use", 1, pitch, true)
+			s.sound(l, at, "minecraft:item.flintandsteel.use", sourcePlayers, 1, pitch)
 		case heard:
-			s.sound(s.Level(c.e), c.e.Body.Pos, "minecraft:item.firecharge.use", sourceBlocks, 1, pitch)
+			s.sound(l, at, "minecraft:item.firecharge.use", sourceBlocks, 1, pitch)
 		}
 		if wears {
 			s.blunt(c.p, c.slot, c.st, 1)
@@ -485,10 +539,10 @@ func sulfurUses(s *Entities, c *click) (done, swings bool) {
 	return false, false
 }
 
-// divide leaves two small cubes when the body of a large one goes away.
+// divide leaves two small cubes when the body of a large one goes away. One that was about to explode leaves none.
 func (x *SulfurCube) divide(s *Entities, e *entity.Entity) {
 	m, count := e.Logic.(*Mob), int32(sulfurParts)
-	if x.size < sulfurLarge || !s.env.Listener.Dividing(e, &count) || count <= 0 {
+	if x.size < sulfurLarge || x.Fuse >= 0 || !s.env.Listener.Dividing(e, &count) || count <= 0 {
 		return
 	}
 	// Up to 26.3 the small ones do not remember the bucket.

@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0xff2ff0994364b72c
+const Schema uint64 = 0xbc4ba3204c7b118e
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -5634,6 +5634,7 @@ var events = [600]Event{
 	528: {Name: "StriderShivers", Async: false, write: eventStriderShivers, read: answerStriderShivers},
 	534: {Name: "MobHops", Async: false, write: eventMobHops, read: answerMobHops},
 	535: {Name: "CreeperLit", Async: false, write: eventCreeperLit, read: answerCreeperLit},
+	538: {Name: "FuseLit", Async: false, write: eventFuseLit, read: answerFuseLit},
 	536: {Name: "TrapSprings", Async: false, write: eventTrapSprings, read: answerTrapSprings},
 	537: {Name: "GolemVisits", Async: false, write: eventGolemVisits, read: answerGolemVisits},
 	540: {Name: "MobPath", Async: false, write: eventMobPath, read: answerMobPath},
@@ -7446,6 +7447,7 @@ func eventPlayerBedEnter(res *msg.Writer, ev event.Event) bool {
 	res.I32(e.P)
 	res.Pos(e.Bed)
 	res.U8(e.Result)
+	res.Bool(e.Light)
 	res.U8(e.Use)
 	return true
 }
@@ -8192,15 +8194,19 @@ func eventCloud(res *msg.Writer, ev event.Event) bool {
 	res.Pos(e.Block)
 	res.U8(e.Face)
 	writeList(res, e.Near, (*msg.Writer).I32)
+	res.Bool(e.Bare)
 	return true
 }
 
 func answerCloud(args *msg.Reader, ev event.Event) error {
-	changed := args.Mask(0x80000001)
+	changed := args.Mask(0x80000003)
 	e := ev.(*event.Cloud)
 	next := *e
 	if changed&0x1 != 0 {
 		next.Near = readList(args, 4, (*msg.Reader).I32)
+	}
+	if changed&0x2 != 0 {
+		next.Bare = args.Bool()
 	}
 	err := args.End()
 	if err == nil {
@@ -11110,6 +11116,7 @@ func eventBedFail(res *msg.Writer, ev event.Event) bool {
 	res.I32(e.P)
 	res.Pos(e.Bed)
 	res.U8(e.Result)
+	res.Bool(e.Light)
 	res.Bool(e.Explodes)
 	writeOpt(res, e.Note, (*msg.Writer).Text)
 	return true
@@ -11945,6 +11952,31 @@ func answerCreeperLit(args *msg.Reader, ev event.Event) error {
 	next := *e
 	if changed&0x1 != 0 {
 		next.Lit = args.Bool()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventFuseLit(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.FuseLit)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.I32(e.Fuse)
+	return true
+}
+
+func answerFuseLit(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.FuseLit)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Fuse = args.I32()
 	}
 	err := args.End()
 	if err == nil {

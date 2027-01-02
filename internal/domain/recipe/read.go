@@ -137,6 +137,9 @@ func (b *Book) reader(name key.Key, kind string, n datafile.Node) func() {
 
 func (b *Book) ingredient(n datafile.Node) Ingredient {
 	if set := n.Set(b.Items, itemRegistry); set != nil {
+		if listed, _ := b.Items.Listed(itemRegistry, n.NBT()); len(set) > 0 && !slices.Equal(listed, set) {
+			b.listed[&set[0]] = listed
+		}
 		return set
 	}
 	return Ingredient{}

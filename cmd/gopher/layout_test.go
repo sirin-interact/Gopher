@@ -83,3 +83,34 @@ func TestTheDatapackOfPaperIsNotMissed(t *testing.T) {
 		t.Errorf("got %v, %v", names, err)
 	}
 }
+
+func TestFeaturesOfAWorld(t *testing.T) {
+	level := func(features ...any) string {
+		data := nbt.NewCompound()
+		if len(features) > 0 {
+			data.Put("enabled_features", nbt.NewList(nbt.String, features...))
+		}
+		return string(nbt.Encode(nil, "", nbt.NewCompound().Put("Data", data)))
+	}
+	const usual, carts = "minecraft:vanilla", "minecraft:minecart_improvements"
+	for name, c := range map[string]struct {
+		files map[string]string
+		want  []key.Key
+	}{
+		"new world":             {nil, nil},
+		"usual world":           {map[string]string{"level.dat": level()}, []key.Key{usual}},
+		"world with experiment": {map[string]string{"level.dat": level(usual, carts)}, []key.Key{usual, usual, carts}},
+		"save before the last":  {map[string]string{"level.dat": "torn", "level.dat_old": level(usual, carts)}, []key.Key{usual, usual, carts}},
+		"damaged world":         {map[string]string{"level.dat": "torn"}, []key.Key{usual}}, // it is not new, and nothing may be decided for it
+	} {
+		dir := t.TempDir()
+		for file, content := range c.files {
+			if err := os.WriteFile(filepath.Join(dir, file), []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := (&datapacks{dir: dir}).features(); !slices.Equal(got, c.want) || (got == nil) != (c.want == nil) {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+}

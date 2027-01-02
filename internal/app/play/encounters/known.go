@@ -6,7 +6,6 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
-	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -33,7 +32,6 @@ type known struct {
 	glowing                 registry.ID // effect
 	star, crossbow, ironAxe registry.ID // items
 	roseItem                registry.ID
-	quickCharge, sharpness  registry.ID // enchantments
 	followRange, maxHealth  registry.ID // attributes
 	flyingSpeed, walkSpeed  registry.ID
 
@@ -97,7 +95,6 @@ func findKnown(d *registry.Data) (k known, missing []string, err error) {
 		roseItem: d.ID(itemTypes, "minecraft:wither_rose"), rose: d.ID(blockTypes, "minecraft:wither_rose"),
 		// Without these raiders bring their usual weapons.
 		crossbow: d.ID(itemTypes, "minecraft:crossbow"), ironAxe: d.ID(itemTypes, "minecraft:iron_axe"),
-		quickCharge: d.ID(enchant.Registry, "minecraft:quick_charge"), sharpness: d.ID(enchant.Registry, "minecraft:sharpness"),
 		followRange: f.id("minecraft:attribute", "follow_range"), maxHealth: f.id("minecraft:attribute", "max_health"),
 		// Without these withers do not get on.
 		flyingSpeed: d.ID("minecraft:attribute", "minecraft:flying_speed"), walkSpeed: d.ID("minecraft:attribute", "minecraft:movement_speed"),
@@ -130,7 +127,7 @@ func findKnown(d *registry.Data) (k known, missing []string, err error) {
 	_, k.wholeNeck = d.LevelEvents["PARTICLES_DRAGON_EGG_TELEPORT"]
 	old := types.Slot("AgeableMob", "AGE_LOCKED") == entity.NoSlot
 	k.shares, k.stays, k.drifts, k.holdsOn = old, old, old, !old && types.ID("minecraft:sulfur_cube") == registry.None
-	if _, k.dives = d.TagsOf(damageTypes)["minecraft:cannot_hurt_perching_ender_dragon"]; k.dives {
+	if k.dives = d.Knows(damageTypes, "minecraft:cannot_hurt_perching_ender_dragon"); k.dives {
 		k.sparesPerched = f.tag(damageTypes, "cannot_hurt_perching_ender_dragon")
 	}
 	k.loud = d.Version.Data <= version263

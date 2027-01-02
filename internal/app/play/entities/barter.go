@@ -21,7 +21,7 @@ const (
 
 // barters reports whether a piglin would take an ingot now.
 func (x *Piglin) barters(s *Entities, m *Mob, difficulty uint8) bool {
-	return !m.Baby() && !m.Still && !x.holds(s, m) && (x.refuses == 0 || x.again > 0) &&
+	return !m.Baby() && !x.holds(s, m) && (x.refuses == 0 || x.again > 0) &&
 		!(difficulty == peaceful && x.away > 0)
 }
 
@@ -41,9 +41,9 @@ func piglinAdmiring(s *Entities, e *entity.Entity, m *Mob, x *Piglin, st item.St
 	s.equip(e, m, OffHand, st)                    // before anybody hears of anything, who may kill it
 	m.Stays = stays || !s.isItem(st, piglinIngot) // or all who barter would stay for ever
 	if m.mind.target != 0 && !x.fresh && alive(e) && !m.Dead() {
-		x.chosen, m.mind.target = 0, 0
+		x.chosen = 0
 		e.SetFlag(s.known.mobFlags, mobAngry, false)
-		forgetsTarget(s, e, m, nil)
+		s.forgets(e, m)
 	}
 	if x.busy != busyAdmiring && alive(e) && !m.Dead() {
 		x.busy = busyAdmiring

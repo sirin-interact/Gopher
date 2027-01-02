@@ -274,6 +274,7 @@ const (
 	KindStriderShivers          Kind = 528
 	KindMobHops                 Kind = 534
 	KindCreeperLit              Kind = 535
+	KindFuseLit                 Kind = 538
 	KindTrapSprings             Kind = 536
 	KindGolemVisits             Kind = 537
 	KindMobPath                 Kind = 540
@@ -1198,6 +1199,7 @@ type PlayerBedEnter struct { // event 98
 	P      int32
 	Bed    geom.BlockPos
 	Result uint8
+	Light  bool
 	Use    uint8 // mut
 }
 
@@ -1495,6 +1497,7 @@ type Cloud struct { // event 171
 	Block  geom.BlockPos
 	Face   uint8
 	Near   []int32 // mut
+	Bare   bool    // mut
 }
 
 func (*Cloud) Kind() Kind { return KindCloud }
@@ -2697,6 +2700,7 @@ type BedFail struct { // event 432
 	P        int32
 	Bed      geom.BlockPos
 	Result   uint8
+	Light    bool
 	Explodes bool       // mut
 	Note     *text.Text // mut
 }
@@ -3042,6 +3046,14 @@ type CreeperLit struct { // event 535
 }
 
 func (*CreeperLit) Kind() Kind { return KindCreeperLit }
+
+type FuseLit struct { // event 538
+	Cancel
+	ID   int32
+	Fuse int32 // mut
+}
+
+func (*FuseLit) Kind() Kind { return KindFuseLit }
 
 type TrapSprings struct { // event 536
 	Cancel

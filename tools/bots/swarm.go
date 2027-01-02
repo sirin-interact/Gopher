@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"math/rand/v2"
 	"net"
@@ -31,7 +32,10 @@ type swarm struct {
 	count   int
 	rate    float64
 	radius  float64
+	far     float64 // blocks between places that nobody has seen, and between the bots that go there
+	speed   float64 // blocks per second in the air
 	view    int8
+	lenient bool
 	length  time.Duration
 	limit   time.Duration // for each action
 	data    *registry.Data
@@ -39,31 +43,39 @@ type swarm struct {
 	actions []action
 	account func(name string) *client.Account // nil in offline mode
 	record  func(state string, clientbound bool, packet []byte)
-	bots    sync.Map // *client.Bot by name
+	samples io.Writer // nil for none
+	bots    sync.Map  // *client.Bot by name
 }
 
 type action struct {
-	name string
-	do   func(ctx context.Context, p *player) error
+	name    string
+	do      func(ctx context.Context, p *player) error
+	lasting bool // goes on until the time is over
 }
 
-func allActions() []action {
-	return []action{{"walk", walk}, {"watch", watch}, {"chat", chat}, {"dig", dig}, {"place", place}, {"click", click}, {"fight", fight}}
+func usualActions() []action {
+	return []action{{name: "walk", do: walk}, {name: "watch", do: watch}, {name: "chat", do: chat}, {name: "dig", do: dig}, {name: "place", do: place}, {name: "click", do: click},
+		{name: "fight", do: fight}}
 }
 
-func actionNames() (names []string) {
-	for _, a := range allActions() {
+// rareActions only happen on request.
+func rareActions() []action {
+	return []action{{name: "stand", do: stand}, {name: "explore", do: explore, lasting: true}, {name: "leap", do: leap}}
+}
+
+func namesOf(actions []action) (names []string) {
+	for _, a := range actions {
 		names = append(names, a.name)
 	}
 	return names
 }
 
 func findActions(list string) (found []action, err error) {
-	all := allActions()
+	all := slices.Concat(usualActions(), rareActions())
 	for name := range strings.SplitSeq(list, ",") {
 		i := slices.IndexFunc(all, func(a action) bool { return a.name == name })
 		if i < 0 {
-			return nil, fmt.Errorf("the bots cannot %q, only %s", name, strings.Join(actionNames(), ", "))
+			return nil, fmt.Errorf("the bots cannot %q, only %s", name, strings.Join(namesOf(all), ", "))
 		}
 		found = append(found, all[i])
 	}
@@ -77,6 +89,9 @@ var errIdle = errors.New("no opportunity")
 type player struct {
 	*client.Bot
 	swarm  *swarm
+	report *report
+	number int
+	leaps  int
 	home   geom.Vec3
 	random *rand.Rand
 }
@@ -87,6 +102,13 @@ func (s *swarm) run(ctx context.Context) *report {
 	joining, playing := sync.WaitGroup{}, sync.WaitGroup{}
 	over, end := context.WithCancel(ctx)
 	defer end()
+	sampled := make(chan error, 1)
+	sampling, enough := context.WithCancel(context.Background())
+	if s.samples != nil {
+		go func() { sampled <- s.sampleEvery(sampling, time.Second, r) }()
+	} else {
+		sampled <- nil
+	}
 	start := time.Now()
 	for i := range s.count {
 		due := start.Add(time.Duration(float64(i) / s.rate * float64(time.Second)))
@@ -106,11 +128,15 @@ func (s *swarm) run(ctx context.Context) *report {
 	r.stopped()
 	end()
 	playing.Wait()
+	enough()
+	if err := <-sampled; err != nil {
+		r.did("sample", err)
+	}
 	return r
 }
 
 func (s *swarm) play(ctx, over context.Context, i int, r *report, joined func()) {
-	o := client.Options{Name: fmt.Sprintf("%s%d", s.prefix, i+1), Host: s.address, View: s.view}
+	o := client.Options{Name: fmt.Sprintf("%s%d", s.prefix, i+1), Host: s.address, View: s.view, Lenient: s.lenient}
 	if s.account != nil {
 		o.Account = s.account(o.Name)
 	}
@@ -132,16 +158,21 @@ func (s *swarm) play(ctx, over context.Context, i int, r *report, joined func())
 	defer bot.Close()
 	s.bots.Store(o.Name, bot)
 	defer s.bots.Delete(o.Name)
-	p := &player{bot, s, bot.Position(), rand.New(rand.NewPCG(uint64(i), 1))}
+	p := &player{Bot: bot, swarm: s, report: r, number: i + 1, home: bot.Position(), random: rand.New(rand.NewPCG(uint64(i), 1))}
 	var pings sync.WaitGroup
 	pings.Go(func() { p.ping(ctx, over, r) })
 	for turn := i; bot.Err() == nil && sleep(over, time.Duration(p.random.Int64N(int64(longestPause)))); turn++ {
-		p.act(ctx, s.actions[turn%len(s.actions)], r)
+		if a := s.actions[turn%len(s.actions)]; a.lasting {
+			p.last(over, a, r)
+		} else {
+			p.act(ctx, a, r)
+		}
 	}
 	pings.Wait()
 	limited, cancelSettle := context.WithTimeout(ctx, s.limit)
 	defer cancelSettle()
 	stats, err := bot.FinalStats(limited)
+	s.bots.Delete(o.Name)
 	r.add(stats, time.Since(start))
 	if lost := bot.Err(); lost != nil {
 		r.lost(lost)
@@ -163,6 +194,17 @@ func (p *player) act(ctx context.Context, a action, r *report) {
 	}
 }
 
+// last does something until the time is over, which is no failure.
+func (p *player) last(over context.Context, a action, r *report) {
+	err := a.do(over, p)
+	if over.Err() != nil {
+		err = nil
+	}
+	if p.Err() == nil {
+		r.did(a.name, err)
+	}
+}
+
 func (s *swarm) join(ctx context.Context, o client.Options) (*client.Bot, error) {
 	conn, err := new(net.Dialer).DialContext(ctx, "tcp", s.address)
 	if err != nil {
@@ -173,7 +215,7 @@ func (s *swarm) join(ctx context.Context, o client.Options) (*client.Bot, error)
 
 func (p *player) ping(ctx, over context.Context, r *report) {
 	for p.Err() == nil && sleep(over, pingEvery) {
-		p.act(ctx, action{"ping", func(ctx context.Context, p *player) error {
+		p.act(ctx, action{name: "ping", do: func(ctx context.Context, p *player) error {
 			took, err := p.Ping(ctx)
 			if err == nil {
 				r.answeredAfter(took)

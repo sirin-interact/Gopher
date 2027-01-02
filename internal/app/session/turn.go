@@ -233,8 +233,22 @@ func (p *Player) SetSimulation(chunks int32) {
 		return
 	}
 	p.own.simulation = chunks
-	p.viewer.SetAlive(chunks)
 	p.reach(false)
+}
+
+// alive is how many chunks around the player run when that is not as in its level, otherwise 0. What its client wants to see does not
+// matter.
+func (p *Player) alive() int32 {
+	if p.own == (reach{}) {
+		return 0
+	}
+	return p.Runs()
+}
+
+// Runs returns how many chunks around the player run, whatever its client wants to see.
+func (p *Player) Runs() int32 {
+	now := p.reaches()
+	return min(now.view, now.simulation)
 }
 
 func (p *Player) reaches() reach {
@@ -253,6 +267,7 @@ func (p *Player) reach(all bool) {
 	}
 	p.told = now
 	p.viewer.SetView(p.View())
+	p.viewer.SetAlive(p.alive())
 }
 
 func (p *Player) configure(m in.Settings) {

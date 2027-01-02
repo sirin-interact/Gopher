@@ -137,14 +137,30 @@ func keepsLong(t *thought) bool {
 }
 
 func gives(t *thought) {
-	if t.m.mind.target != 0 && !t.aimed { // a goal that begins may have found another target
+	if !t.aimed { // a goal that begins may have found another target
+		t.forgets()
+	}
+}
+
+func (t *thought) forgets() { t.forgetsAs("") }
+
+// forgetsAs is forgets with a reason of its own for a target that it still may hunt.
+func (t *thought) forgetsAs(why Aim) {
+	if was := t.m.mind.target; was != 0 {
 		t.m.mind.target, t.m.mind.lost = 0, 0
-		t.plan(deed{do: forgetsTarget})
+		t.plan(deed{do: forgetsTarget, other: was, name: key.Key(why)})
+	}
+}
+
+// forgives makes a being forget a target that no goal of it looks after as soon as it cannot hunt that one any more.
+func (t *thought) forgives() {
+	if t.m.mind.target != 0 && t.m.mind.hunts == 0 && t.prey() == nil {
+		t.forgets()
 	}
 }
 
 func (t *thought) aim(o *entity.Entity, why Aim) {
-	t.m.mind.target, t.m.mind.lost, t.m.mind.called, t.aimed, t.found = o.ID, 0, false, true, o.ID
+	t.m.mind.target, t.m.mind.lost, t.m.mind.called, t.m.mind.kept, t.aimed, t.found = o.ID, 0, false, false, true, o.ID
 	t.plan(deed{do: asksForTarget, other: o.ID, name: key.Key(why)})
 }
 
@@ -170,11 +186,66 @@ func asksForTarget(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	m.mind.target = to.ID
 }
 
-func forgetsTarget(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
-	var to *entity.Entity
-	if s.env.Listener.Targeting(e, &to, Forgotten); alive(to) && to != e {
-		m.hunt(to)
+// forgetsTarget asks about a target that a being does not hunt any more. It goes on hunting it when somebody objects and it still may.
+func forgetsTarget(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	r := s.roomOf(e)
+	if r == nil {
+		return
 	}
+	var to *entity.Entity
+	was, why := s.Loses(e, d.other, func(o *entity.Entity) bool {
+		_, stand := o.Logic.(*Stand)
+		return stand || r.mayBeHunted(o, m.kind.ghasts)
+	})
+	if was != nil && d.name != "" {
+		why = Aim(d.name)
+	}
+	if m.mind.target == 0 && (was != nil || why == Forgotten || why == TargetElsewhere || s.data.Version.Protocol < saysWhyLost) {
+		m.mind.target = d.other // others still see whom it gives up
+	}
+	if !s.env.Listener.Targeting(e, &to, why) {
+		to = was
+	}
+	if m.mind.target == d.other {
+		m.mind.target = 0
+	}
+	if !alive(e) || !alive(to) || to == e || !m.hunt(to) {
+		return
+	}
+	if !m.kind.senses { // none of its goals looks whether that one is still close
+		m.mind.hunts, m.mind.kept = 0, true
+	}
+}
+
+// forgets is for what happens to a being outside of its thoughts.
+func (s *Entities) forgets(e *entity.Entity, m *Mob) {
+	if was := m.mind.target; was != 0 {
+		m.mind.target = 0
+		forgetsTarget(s, e, m, &deed{other: was, name: key.Key(Forgotten)})
+	}
+}
+
+const saysWhyLost = 775 // protocol of the first version in which goals tell the dead and the barred from those that are far away
+
+// Loses says why a being does not hunt somebody any more, and returns whom if it still may. To those with senses everybody is invalid whom they do
+// not see in their level.
+func (s *Entities) Loses(e *entity.Entity, id entity.ID, may func(o *entity.Entity) bool) (*entity.Entity, Aim) {
+	gone, barred, away, far := TargetDied, TargetBarred, Forgotten, Forgotten
+	if m, ok := e.Logic.(*Mob); ok && m.kind != nil && m.kind.senses {
+		gone, away, far = TargetBarred, TargetElsewhere, TargetBarred
+	} else if s.data.Version.Protocol < saysWhyLost {
+		gone, barred = Forgotten, Forgotten
+	}
+	o := s.roomOf(e).ents.ByID(id)
+	switch p := s.PlayerByID(id); {
+	case o == nil && p != nil && !p.Dead():
+		return nil, away
+	case o == nil || LivingOf(o) != nil && LivingOf(o).Dead():
+		return nil, gone
+	case !may(o):
+		return nil, barred
+	}
+	return o, far
 }
 
 // hunt makes a being hunt somebody whom none of its goals has chosen. One that never hunts does not.
@@ -182,8 +253,10 @@ func (m *Mob) hunt(o *entity.Entity) bool {
 	if m.kind == nil || len(m.kind.hunts) == 0 {
 		return false
 	}
-	m.mind.target, m.mind.lost, m.mind.called = o.ID, 0, false
-	m.mind.hunts |= 1
+	m.mind.target, m.mind.lost, m.mind.called, m.mind.kept = o.ID, 0, false, false
+	if x := m.mind.rule; x == nil || x.hunts&1 == 0 && x.allows(&m.kind.hunts[0]) {
+		m.mind.hunts |= 1
+	}
 	return true
 }
 
@@ -195,6 +268,7 @@ func (s *Entities) SetTarget(e, o *entity.Entity, why Aim) bool {
 	}
 	if o == nil {
 		m.mind.target = 0
+		s.ShowBeam(e, false)
 		return true
 	}
 	return s.roomOf(o) == s.roomOf(e) && LivingOf(o) != nil && m.hunt(o)
@@ -413,7 +487,7 @@ const strikePause = 20 // ticks
 
 func standsDown(t *thought) {
 	t.halt()
-	t.m.mind.pursuit.climbs = false
+	t.m.mind.pursuit.over = true // but who can climb still goes where it wanted to
 	t.plan(deed{do: threatens})
 }
 
@@ -423,9 +497,7 @@ func threatens(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 }
 
 // draws shows others whether a being draws its bow.
-func draws(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
-	e.SetFlag(s.known.living, usesItem, d.n > 0)
-}
+func draws(s *Entities, e *entity.Entity, m *Mob, d *deed) { s.grasp(e, m, d.n > 0) }
 
 // leapsAt makes a being jump at its target.
 func leapsAt(rank int8, up float64) goal {
@@ -518,27 +590,36 @@ func shoots(rank int8, pace float64) goal {
 			t.face(o)
 		}
 		t.lookAtEntity(o, 30)
-		switch {
-		case m.aiming > 0:
+		switch used := t.usesFor(); {
+		case used >= 0:
 			if !seen && m.sighted < -60 {
-				m.aiming = 0
 				t.plan(deed{do: draws})
-			} else if m.aiming++; seen && m.aiming > bowDrawn {
-				t.plan(deed{do: shootsArrow, other: o.ID, n: drawn(m.aiming - 1)})
+			} else if used++; seen && used >= bowDrawn {
+				t.plan(deed{do: shootsArrow, other: o.ID, n: drawn(used)})
 				t.plan(deed{do: draws})
-				m.aiming, m.rest = 0, t.reload()-1 // it draws again in the tick after the rest
+				m.rest = t.reload() - 1 // it draws again in the tick after the rest
 			}
 		case m.rest > 0:
 			m.rest--
 		case m.sighted >= -60:
-			m.aiming = 1
 			t.plan(deed{do: draws, n: 1})
 		}
 	}, end: func(t *thought) {
-		t.m.mind.sighted, t.m.mind.aiming, t.m.mind.strafe = 0, 0, 0
+		t.m.mind.sighted, t.m.mind.strafe = 0, 0
 		t.plan(deed{do: draws})
 		standsDown(t)
 	}}
+}
+
+// usesFor returns for how many ticks a being has used what it holds, below 0 for one that does not.
+func (t *thought) usesFor() int32 {
+	switch {
+	case !t.e.Flag(t.w.s.known.living, usesItem):
+		return -1
+	case t.m.handles != nil:
+		return t.m.handles.ticks
+	}
+	return t.e.Age - t.m.grasped
 }
 
 // drawn returns the share of the full force a bow has after some ticks.

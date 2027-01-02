@@ -128,7 +128,7 @@ func TestPets(t *testing.T) {
 		b := newPackLab(t, v, &testSky{})
 		k := animal("wolf", 1.5, 1, 1, "")
 		k.goals = []goal{staysAfloat(0), sits(1), fights(3, 1, nil), follows(4, 1, 2, 10), stroll(6, 1)}
-		k.hunts, k.spares = []goal{guards(1), strikesBack(2, false)}, sparesOwn
+		k.hunts, k.spares = []goal{guards(1), assists(1), strikesBack(2, false)}, sparesOwn
 		k.nature = func() nature { return &testDog{} }
 		k.uses = func(s *Entities, c *click) (bool, bool) { return true, s.tame(c, 1) }
 		b.teach("wolf", k)
@@ -153,9 +153,9 @@ func TestPets(t *testing.T) {
 		b.until("it is with its owner", 200, func() bool { return flat(e, p.Entity) < 6 })
 		cow, c := b.put("cow", 32.5, 64, 0.5)
 		b.Hurt(cow, Source{Type: b.Damage(playerAttack).Type, By: p.Entity, Direct: p.Entity}, 1)
-		c.byPlayer = false // from here on only the wolf hurts it
+		c.byPlayer, c.slayer = false, entity.UUID{} // from here on only the dog hurts it
 		b.until("the cow is dead", 400, c.Dead)
-		equal(t, "it counts for the owner", c.byPlayer, true)
+		equal(t, "a pet that is no wolf earns its owner something", c.slayer != entity.UUID{}, false)
 
 		m.Nature.(*testDog).Sits = true
 		b.pass(10)
@@ -788,13 +788,10 @@ func TestSmallHooks(t *testing.T) {
 		}
 		return usually
 	}
-	k.light = true
 	k.mild = func(m *Mob) bool { return m.Fire > 0 }
 	b.teach("rabbit", k)
 	e, m := b.put("rabbit", 2.5, 64, 0.5)
 	b.SetGrowth(e, -childhood)
-	snow, _ := walksOn(e)
-	equal(t, "light", snow, true)
 	equal(t, "harmless", m.harmless(), false)
 	b.Hurt(e, Source{Type: b.Damage(playerAttack).Type, By: p.Entity, Direct: p.Entity}, 100)
 	b.pass(25)
@@ -954,8 +951,8 @@ func TestFliersFollowOnALead(t *testing.T) {
 	b.until("it is with the player", 200, func() bool { return flat(e, p.Entity) < 2.5 })
 	pig := b.turnInto(e, m, b.Types.ID("minecraft:pig"), Turned)
 	b.pass(2)
-	equal(t, "holder afterwards", b.HolderOf(pig) == nil, true)
-	equal(t, "leads on the ground", b.dropped()["minecraft:lead"], int32(1))
+	equal(t, "holder afterwards", b.HolderOf(pig), p.Entity)
+	equal(t, "leads on the ground", b.dropped()["minecraft:lead"], int32(0))
 }
 
 func TestTradersWithoutAJob(t *testing.T) {

@@ -69,24 +69,7 @@ func (l *level) gape(p pos, s state) {
 }
 
 // lidRoom is the half of the block at a place that a lid opening that way needs.
-func lidRoom(at pos, way face) geom.AABB {
-	room := block.Cube
-	switch way {
-	case geom.Down:
-		room.Min.Y = 0.5
-	case geom.Up:
-		room.Max.Y = 0.5
-	case geom.North:
-		room.Min.Z = 0.5
-	case geom.South:
-		room.Max.Z = 0.5
-	case geom.West:
-		room.Min.X = 0.5
-	case geom.East:
-		room.Max.X = 0.5
-	}
-	return block.Placed(room, at)
-}
+func lidRoom(at pos, way face) geom.AABB { return lidPart(at, way, 0, lidHeight) }
 
 // keepContent leaves everything in a shulker box, because the item that drops carries it.
 func keepContent(*level, pos, state, blockEntity) {}
@@ -280,10 +263,14 @@ func struckCandle(l *level, p pos, s state, by being, _ face, _ geom.Vec3) {
 
 func cakeMeasure(l *level, _ pos, s state) int { return 14 - 2*l.b.table.Get(s, block.Bites) }
 
-const eatsCake = "minecraft:eat_cake_slice"
+const (
+	eatsCake       = "minecraft:eat_cake_slice"
+	cakeFood       = 2 // of each slice
+	cakeSaturation = 0.4
+)
 
 func useCake(l *level, p pos, s state, c *Click) result {
-	if !c.By.Feed(2, 0.1) {
+	if !c.By.Feed(cakeFood, cakeSaturation) {
 		return passed
 	}
 	l.b.env.Count.Once(c.By.Body(), eatsCake)
@@ -321,7 +308,7 @@ func useCandleCake(l *level, p pos, s state, c *Click) result {
 		}
 	}
 	cake := l.b.known.cake
-	if cake == block.Air || !c.By.Feed(2, 0.1) {
+	if cake == block.Air || !c.By.Feed(cakeFood, cakeSaturation) {
 		return passed
 	}
 	l.b.env.Count.Once(c.By.Body(), eatsCake)
@@ -433,34 +420,40 @@ func useBed(l *level, p pos, s state, c *Click) result {
 	if !l.completes(s, l.get(other)) {
 		return refused
 	}
-	head, foot := p, other
+	head := p
 	if l.b.table.Get(s, block.Part) == block.Foot {
-		head, foot = other, p
+		head = other
 	}
 	l.waves(c)
 	if !l.bedRule(s, head).bursts {
 		c.By.Sleep(head)
 		return done
 	}
-	l.remove(foot, rigid)
-	l.burst(head)
+	if l.b.env.Listener.Bursting(c.By, l.place(head, l.get(head)), true) && l.get(p) == s && l.completes(s, l.get(other)) {
+		l.burst(head) // the foot falls apart by itself
+	}
 	return done
 }
 
 // useStrawBed is only for sleeping. Where nobody can, the bed falls apart without a bang.
 func useStrawBed(l *level, p pos, s state, c *Click) result {
 	other := block.Next(p, l.otherHalf(s))
-	head := p
+	head, foot := p, other
 	if l.b.table.Get(s, block.Part) == block.Foot {
-		head = other
+		head, foot = other, p
 	}
-	if l.completes(s, l.get(other)) && l.bedRule(s, head).bursts {
+	if !l.completes(s, l.get(other)) || !l.bedRule(s, head).bursts {
+		return useBed(l, p, s, c)
+	}
+	l.waves(c)
+	if l.b.env.Listener.Bursting(c.By, l.place(head, l.get(head)), false) && l.get(p) == s && l.completes(s, l.get(other)) {
+		pieces := l.get(foot)
 		l.remove(other, rigid)
 		l.remove(p, notify)
+		l.happen(foot, "PARTICLES_DESTROY_BLOCK", int32(pieces), 0)
 		l.sound(p, l.b.soundNamed("minecraft:block.straw_bed.break_leave"), 1, 1, 0)
-		return done
 	}
-	return useBed(l, p, s, c)
+	return done
 }
 
 // burst lets a block explode that a player cannot use in this dimension. Nobody is to blame for that.
@@ -563,28 +556,32 @@ func (l *level) endRing(p pos) (pos, bool) {
 
 // --- small things ---------------------------------------------------------------------------------------------------
 
-func lightOre(l *level, p pos, s state) {
-	if !l.b.table.Is(s, block.Lit) {
-		l.set(p, l.b.table.Put(s, block.Lit, true), notify)
+func lightOre(l *level, p pos, s state, by being) {
+	lit := l.b.table.Put(s, block.Lit, true)
+	if lit != s && l.mayBecome(p, s, lit, by) {
+		l.set(p, lit, notify)
 	}
 }
 
-func attackOre(l *level, p pos, s state, _ Player) { lightOre(l, p, s) }
+// mayBecome asks whether somebody may change a block. Who has gone meanwhile is not asked about.
+func (l *level) mayBecome(p pos, s, to state, by being) bool {
+	return (by == nil || !l.has(by) || l.b.env.Listener.Touching(by, l.place(p, s), to)) && l.get(p) == s
+}
+
+func attackOre(l *level, p pos, s state, by Player) { lightOre(l, p, s, by.Body()) }
 
 func steppedOre(l *level, p pos, s state, e being) {
-	if !l.b.env.Beings.Describe(e).Sneaking {
-		lightOre(l, p, s)
+	if !l.b.env.Beings.Describe(e).Sneaking && l.b.env.Listener.Triggering(e, l.place(p, s)) && l.get(p) == s {
+		lightOre(l, p, s, e)
 	}
 }
 
 func useOre(l *level, p pos, s state, c *Click) result {
-	lightOre(l, p, s)
+	lightOre(l, p, s, c.By.Body())
 	return passed
 }
 
-func randomOre(l *level, p pos, s state) {
-	l.set(p, l.b.table.Put(s, block.Lit, false), notify)
-}
+func randomOre(l *level, p pos, s state) { l.turn(p, s, l.b.table.Put(s, block.Lit, false), Fades, p) }
 
 func idleUnlit(l *level, _ pos, s state) bool { return !l.b.table.Is(s, block.Lit) }
 
@@ -730,7 +727,7 @@ func (l *level) combs(p pos, tool item.Stack) bool {
 func feedRooted(l *level, p pos, _ state, by Player) bool {
 	down := block.Next(p, geom.Down)
 	roots, ok := l.b.table.Find("minecraft:hanging_roots")
-	return ok && l.air(down) && l.fertilized(p, l.get(p), by, Change{down, roots})
+	return ok && l.air(down) && l.reachable(down) && l.fertilized(p, l.get(p), by, Change{down, roots})
 }
 
 // rolled returns what a loot table gives for a block that stays.
@@ -773,8 +770,14 @@ func tiltDripleaf(l *level, p pos, s state, to int, sound registry.ID, delay int
 	}
 }
 
-func struckDripleaf(l *level, p pos, s state, _ being, _ face, _ geom.Vec3) {
-	tiltDripleaf(l, p, s, block.TiltFull, l.b.sounds.DripleafDown, 100)
+func struckDripleaf(l *level, p pos, s state, e being, _ face, _ geom.Vec3) {
+	if l.mayTilt(p, s, block.TiltFull, e) {
+		tiltDripleaf(l, p, s, block.TiltFull, l.b.sounds.DripleafDown, 100)
+	}
+}
+
+func (l *level) mayTilt(p pos, s state, to int, e being) bool {
+	return l.mayBecome(p, s, l.b.table.With(s, block.Tilt, to), e)
 }
 
 func struckAmethyst(l *level, p pos, _ state, _ being, _ face, _ geom.Vec3) {
@@ -788,7 +791,7 @@ func insideDripleaf(l *level, p pos, s state, e being) {
 	if t.Get(s, block.Tilt) != block.TiltNone || l.powered(p) || !e.Body.OnGround || e.Body.Pos.Y <= float64(p.Y)+11./16 {
 		return
 	}
-	if l.b.env.Listener.Triggering(e, l.place(p, s)) && l.get(p) == s {
+	if l.mayTread(p, s, e) && l.get(p) == s && l.mayTilt(p, s, block.TiltUnstable, e) {
 		tiltDripleaf(l, p, s, block.TiltUnstable, registry.None, 10)
 	}
 }
@@ -817,8 +820,8 @@ func updateDripleaf(l *level, p pos, s state, _ registry.ID, _ bool) {
 	}
 }
 
-func insidePlate(l *level, p pos, s state, _ being) {
-	if plateStrength(l, p, s) == 0 {
+func insidePlate(l *level, p pos, s state, e being) {
+	if plateStrength(l, p, s) == 0 && !l.refused(p, e) {
 		l.weigh(p, s)
 	}
 }

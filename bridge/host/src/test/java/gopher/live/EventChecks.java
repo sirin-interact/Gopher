@@ -23,11 +23,14 @@ import gopher.gen.Events;
 import gopher.gen.Fuse;
 import gopher.gen.Ignition;
 import gopher.gen.In;
+import gopher.gen.Item;
 import gopher.gen.Loc;
 import gopher.gen.Out;
 import gopher.gen.Pos;
+import gopher.gen.Vec;
 import gopher.live.core.EventSamples;
 import gopher.live.core.MemoryCore;
+import gopher.live.entity.HostEntity;
 import gopher.live.event.EventBridge;
 import gopher.plugin.Silence;
 import gopher.value.Check;
@@ -56,6 +59,7 @@ import gopher.testing.PackWriter;
 import org.bukkit.NamespacedKey;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.StonecuttingRecipe;
+import io.papermc.paper.event.player.PlayerBedFailEnterEvent;
 import io.papermc.paper.event.server.ServerResourcesReloadedEvent;
 import java.util.Map;
 import java.util.List;
@@ -83,8 +87,10 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockIgniteEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.block.BlockRedstoneEvent;
 import org.bukkit.event.entity.ArrowBodyCountChangeEvent;
 import org.bukkit.event.entity.EntityAirChangeEvent;
 import org.bukkit.event.entity.EntityBreakDoorEvent;
@@ -98,6 +104,8 @@ import org.bukkit.event.inventory.FurnaceExtractEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.player.PlayerBedEnterEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerItemMendEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.server.ServiceRegisterEvent;
 import org.bukkit.event.server.ServiceUnregisterEvent;
@@ -124,6 +132,7 @@ final class EventChecks {
             Map.entry("HopperChoice", "io.papermc.paper.event.inventory.PrepareHopperTransferEvent"),
             Map.entry("PlaylistTurn", "io.papermc.paper.event.block.JukeboxPlaylistAdvanceEvent"),
             Map.entry("Lunge", "io.papermc.paper.event.entity.EntityLungeEvent"),
+            Map.entry("FuseLit", "io.papermc.paper.event.entity.EntityIgniteEvent"),
             Map.entry("AgeLock", "io.papermc.paper.event.player.PlayerToggleEntityAgeLockEvent"),
             Map.entry("BundleChoice", "io.papermc.paper.event.inventory.PlayerBundleItemSelectEvent"),
             Map.entry("AdvancementRevoke", "io.papermc.paper.event.player.PlayerAdvancementCriterionRevokeEvent"),
@@ -414,6 +423,30 @@ final class EventChecks {
         block.setType(Material.STONE);
         same(List.of("ZOMBIE OAK_DOOR to AIR: true", "WITHER OAK_DOOR to AIR: false", "ZOMBIE OAK_DOOR to DIRT: false", "WITHER OAK_DOOR to DIRT: false",
                 "ZOMBIE STONE to AIR: false", "WITHER STONE to AIR: false", "ZOMBIE STONE to DIRT: false", "WITHER STONE to DIRT: false"), heard);
+    }
+
+    /** The orb of experience that a plugin gives is only there for the event. */
+    public static void givenOrbsDoNotStay() {
+        List<Entity> made = new ArrayList<>();
+        listening(event -> {
+            if (event instanceof PlayerItemMendEvent mend) {
+                made.add(mend.getExperienceOrb());
+                made.add(mend.getPlayer().getWorld().createEntity(mend.getPlayer().getLocation(), Cow.class));
+                mend.setRepairAmount(3);
+            }
+        }, () -> {
+            MemoryCore.Answer answer = core.fire(Events.ItemWear.NUMBER, out -> {
+                out.i32(LiveChecks.player("Alice").getEntityId());
+                out.item(Item.EMPTY);
+                out.u8(0);
+                out.i32(-2);
+                out.i32(5);
+                out.i32(10);
+            });
+            same(3, answer.changed().i32());
+        });
+        same(List.of(true, false), made.stream().map(entity -> ((HostEntity) entity).isGone()).toList());
+        made.getLast().remove();
     }
 
     public static void handlersChangeWhatHappens() {
@@ -781,14 +814,40 @@ final class EventChecks {
         same(Material.AIR, block.getType());
     }
 
-    /** By day the event about a bed begins as a cancelled one. That is not the word of a plugin. */
+    /** Plugins may say less than no power, which is none. Newer versions of the API refuse such numbers. */
+    public static void noPowerIsLessThanNone() {
+        MemoryCore.Answer[] answer = new MemoryCore.Answer[1];
+        listening(event -> {
+            if (event instanceof BlockRedstoneEvent power) {
+                try {
+                    power.setNewCurrent(-3);
+                } catch (IllegalArgumentException e) {
+                    power.setNewCurrent(0);
+                }
+            }
+        }, () -> answer[0] = core.fire(Events.BlockRedstone.NUMBER, out -> {
+            out.i32(0);
+            out.pos(new Pos(4, 100, 4));
+            out.u8(0);
+            out.u8(15);
+        }));
+        same(0, answer[0].changed().u8());
+    }
+
+    /** By day the event about a bed begins as a cancelled one, also when a plugin puts somebody to bed. That is not the word of a plugin. */
     public static void bedsByDayAreNotRefused() {
+        bedByDay(BedResult.NOTPOSSIBLENOW, Component.translatable("block.minecraft.bed.no_sleep"));
+        bedByDay(BedResult.OK, null);
+    }
+
+    private static void bedByDay(BedResult how, Component why) {
         int alice = LiveChecks.player("Alice").getEntityId();
         for (boolean refuses : new boolean[] {false, true}) {
             List<Boolean> before = new ArrayList<>();
             Consumer<Event> look = event -> {
                 if (event instanceof PlayerBedEnterEvent bed) {
                     before.add(bed.isCancelled());
+                    same(why, bed.enterAction().errorMessage());
                     if (refuses) {
                         bed.setCancelled(true);
                     }
@@ -798,11 +857,63 @@ final class EventChecks {
             listening(look, () -> answer[0] = core.fire(Events.PlayerBedEnter.NUMBER, out -> {
                 out.i32(alice);
                 out.pos(new Pos(30, 64, 30));
-                out.u8(BedResult.NOTPOSSIBLENOW.ordinal());
+                out.u8(how.ordinal());
+                out.bool(true);
                 out.u8(org.bukkit.event.Event.Result.DEFAULT.ordinal());
             }));
             same(List.of(true), before);
             same(refuses, answer[0].cancelled());
+        }
+    }
+
+    /** By day the light speaks against a sleep that fails for another reason, too. */
+    public static void failedSleepsKnowOfTheLight() {
+        int alice = LiveChecks.player("Alice").getEntityId();
+        for (boolean light : new boolean[] {false, true}) {
+            List<Boolean> seen = new ArrayList<>();
+            Consumer<Event> look = event -> {
+                if (event instanceof PlayerBedFailEnterEvent bed) {
+                    seen.add(bed.enterAction().canSleep().success());
+                }
+            };
+            listening(look, () -> core.fire(Events.BedFail.NUMBER, out -> {
+                out.i32(alice);
+                out.pos(new Pos(30, 64, 30));
+                out.u8(BedResult.OBSTRUCTED.ordinal());
+                out.bool(light);
+                out.bool(false);
+                out.opt(null, Out::bytes);
+            }));
+            same(List.of(!light), seen);
+        }
+    }
+
+    /** Steps come without a hand, an item and a clicked place. */
+    public static void stepsHaveNoHand() {
+        int alice = LiveChecks.player("Alice").getEntityId();
+        for (boolean refuses : new boolean[] {false, true}) {
+            List<Object> seen = new ArrayList<>();
+            Consumer<Event> look = event -> {
+                if (event instanceof PlayerInteractEvent step) {
+                    seen.addAll(Arrays.asList(step.getAction(), step.getHand(), step.getItem(), step.getClickedPosition(),
+                            step.getClickedBlock().getX(), step.useInteractedBlock()));
+                    step.setCancelled(refuses);
+                }
+            };
+            MemoryCore.Answer[] answer = new MemoryCore.Answer[1];
+            listening(look, () -> answer[0] = core.fire(Events.PlayerInteract.NUMBER, out -> {
+                out.i32(alice);
+                out.u8(Action.PHYSICAL.ordinal());
+                out.u8(255);
+                out.item(Item.EMPTY);
+                out.pos(new Pos(30, 64, 30));
+                out.u8(255);
+                out.vec(new Vec(0, 0, 0));
+                out.u8(org.bukkit.event.Event.Result.ALLOW.ordinal());
+                out.u8(org.bukkit.event.Event.Result.DEFAULT.ordinal());
+            }));
+            same(Arrays.asList(Action.PHYSICAL, null, null, null, 30, org.bukkit.event.Event.Result.ALLOW), seen);
+            same(refuses, answer[0].cancelled() || answer[0].has(0));
         }
     }
 

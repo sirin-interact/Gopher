@@ -22,8 +22,8 @@ func TestRuins(t *testing.T) {
 	}
 	around := nbt.NewCompound().Put("minecraft:village_plains", []int64{int64(uint32(home.X)) | int64(home.Z)<<32})
 	land := ruined{
-		home: {Pos: home, Extra: structures(nbt.NewCompound().Put("minecraft:village_plains", start).Put("minecraft:mineshaft", nbt.NewCompound().Put("id", "INVALID")), around)},
-		near: {Pos: near, Extra: structures(nbt.NewCompound(), around)},
+		home: {Pos: home, Status: Full, Extra: structures(nbt.NewCompound().Put("minecraft:village_plains", start).Put("minecraft:mineshaft", nbt.NewCompound().Put("id", "INVALID")), around)},
+		near: {Pos: near, Status: Full, Extra: structures(nbt.NewCompound(), around)},
 	}
 	r, ok := land[home].Ruin("minecraft:village_plains")
 	if !ok || r.Name != "minecraft:village_plains" || len(r.Pieces) != 2 || r.Box != (Extent{geom.BlockPos{X: -16, Y: 60, Z: 32}, geom.BlockPos{X: 20, Y: 70, Z: 40}}) {
@@ -107,7 +107,7 @@ func TestRuinsAreAsInAllOfTheChunk(t *testing.T) {
 				references.Put(name, places)
 			}
 			p := geom.ChunkPos{X: x}
-			land[p] = &Column{Pos: p, Extra: nbt.NewCompound().Put("structures", nbt.NewCompound().Put("starts", starts).Put("References", references))}
+			land[p] = &Column{Pos: p, Status: Full, Extra: nbt.NewCompound().Put("structures", nbt.NewCompound().Put("starts", starts).Put("References", references))}
 		}
 		for _, c := range land {
 			all := allRuins(c)
@@ -143,6 +143,93 @@ func TestRuinsAreAsInAllOfTheChunk(t *testing.T) {
 	}
 }
 
+// ruinedColumn has structures of one piece that begin in it, and refers to chunks where others do.
+func ruinedColumn(w *World, p geom.ChunkPos, begins []string, from map[string][]geom.ChunkPos) *Column {
+	starts, references := nbt.NewCompound(), nbt.NewCompound()
+	for i, name := range begins {
+		box := []int32{p.X * 16, int32(10 * i), p.Z * 16, p.X*16 + 99, int32(10*i + 5), p.Z*16 + 15}
+		starts.Put(name, nbt.NewCompound().Put("Children", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("BB", box))))
+	}
+	for name, list := range from {
+		var places []int64
+		for _, at := range list {
+			places = append(places, int64(uint32(at.X))|int64(at.Z)<<32)
+		}
+		references.Put(name, places)
+	}
+	c := w.Dim.NewColumn(p)
+	c.Extra = nbt.NewCompound().Put("structures", nbt.NewCompound().Put("starts", starts).Put("References", references))
+	return c
+}
+
+func TestRuinsOfChunksThatAreNotLoaded(t *testing.T) {
+	w, _ := testWorld(t, 4)
+	home, far, farther := geom.ChunkPos{X: -2, Z: -3}, geom.ChunkPos{X: 3, Z: -3}, geom.ChunkPos{X: 4, Z: -3}
+	refers := map[string][]geom.ChunkPos{"fort": {home}, "mine": {home}, "lost": {{X: 9, Z: 9}}}
+	add := func(c *Column) *Column { t.Helper(); must(t, w.Add(c)); return c }
+	found := func(what string, want ...string) {
+		t.Helper()
+		var got []string
+		for _, y := range []int32{2, 12, 22} {
+			for _, r := range RuinsAt(w, geom.BlockPos{X: 50, Y: y, Z: -40}, nil) {
+				if len(r.Pieces) != 1 || r.Pieces[0] != r.Box {
+					t.Errorf("%s: %+v", what, r)
+				}
+				got = append(got, r.Name)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: %q, not %q", what, got, want)
+		}
+	}
+	add(ruinedColumn(w, far, nil, refers))
+	found("nobody knows the start")
+	add(ruinedColumn(w, home, []string{"fort", "mine"}, map[string][]geom.ChunkPos{"fort": {home}}))
+	found("the start is loaded", "fort", "mine")
+	w.Remove(home)
+	found("the start has gone", "fort", "mine")
+	add(ruinedColumn(w, farther, nil, refers))
+	w.Remove(far)
+	add(ruinedColumn(w, far, nil, refers))
+	found("somebody has referred to it all the time", "fort", "mine")
+	w.Remove(far)
+	w.Remove(farther)
+	if len(w.begun) != 0 {
+		t.Errorf("%d starts are kept for nobody", len(w.begun))
+	}
+	add(ruinedColumn(w, far, nil, refers))
+	found("everybody has gone meanwhile")
+	w.Remove(far)
+
+	c := ruinedColumn(w, far, nil, refers)
+	c.Learn(home, ruinedColumn(w, home, []string{"fort"}, nil).Ruins())
+	add(c)
+	found("the files know it", "fort")
+	unfinished := w.Dim.NewColumn(home)
+	unfinished.Status = Partial
+	add(unfinished)
+	found("the chunk of the start is not finished", "fort")
+	w.Remove(home)
+	found("it has gone again", "fort")
+	add(ruinedColumn(w, home, []string{"ship", "mine"}, nil))
+	found("the world knows better than the files", "mine")
+	for _, x := range []struct {
+		at         geom.BlockPos
+		margin     int32
+		piece, box bool
+	}{{geom.BlockPos{X: 67, Y: 15, Z: -33}, 0, true, true}, {geom.BlockPos{X: 68, Y: 15, Z: -33}, 0, false, false}, {geom.BlockPos{X: 68, Y: 15, Z: -33}, 1, false, true}, {geom.BlockPos{X: 69, Y: 15, Z: -33}, 1, false, false}} {
+		for _, loaded := range []bool{true, false} {
+			if !loaded {
+				w.Remove(home)
+			}
+			if piece, box := Reaches(w, home, "mine", x.at, x.margin); piece != x.piece || box != x.box {
+				t.Errorf("%v with %d around it, loaded %v: %v %v", x.at, x.margin, loaded, piece, box)
+			}
+		}
+		add(ruinedColumn(w, home, []string{"ship", "mine"}, nil))
+	}
+}
+
 // BenchmarkRuinsAt looks for a stronghold beside which other structures begin, as a player outside of its rooms does.
 func BenchmarkRuinsAt(b *testing.B) {
 	starts, references := nbt.NewCompound(), nbt.NewCompound()
@@ -154,7 +241,7 @@ func BenchmarkRuinsAt(b *testing.B) {
 		starts.Put(name, nbt.NewCompound().Put("Children", pieces))
 		references.Put(name, []int64{0})
 	}
-	land := ruined{{}: {Extra: nbt.NewCompound().Put("structures", nbt.NewCompound().Put("starts", starts).Put("References", references))}}
+	land := ruined{{}: {Status: Full, Extra: nbt.NewCompound().Put("structures", nbt.NewCompound().Put("starts", starts).Put("References", references))}}
 	b.ReportAllocs()
 	for b.Loop() {
 		if RuinsAt(columns{land}, geom.BlockPos{X: 1, Y: 200}, func(name string) bool { return name == "minecraft:stronghold" }) != nil {

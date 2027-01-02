@@ -60,7 +60,9 @@ func (l *level) follow(e blockEntity) {
 	k := l.kind(l.get(e.Pos))
 	l.hearsAt(e, k)
 	if k.run != nil {
-		l.tickers = append(l.tickers, &ticker{at: e.Pos, entity: e})
+		t := &ticker{at: e.Pos, entity: e, slot: len(l.tickers)}
+		l.tickers = append(l.tickers, t)
+		l.turns.add(t)
 	}
 }
 
@@ -90,6 +92,7 @@ func (l *level) takeEntity(p pos) blockEntity {
 		return nil
 	}
 	delete(l.lids, p)
+	delete(l.pens, p)
 	e := c.RemoveEntity(p)
 	if e != nil {
 		l.b.kept++
@@ -239,6 +242,42 @@ func readSignal(b *Blocks, c *nbt.Compound) entityData {
 	return &signalData{min(max(n, 0), fullPower)}
 }
 
+// named are the keys in the data of blocks that hold a name, or something with such keys in it.
+var named = [...]string{"LootTable", "note_block_sound", "primary_effect", "secondary_effect", "SpawnData", "SpawnPotentials", "spawn_data", "spawn_potentials", "data", "equipment", "loot_table",
+	"normal_config", "ominous_config", "loot_tables_to_eject", "config", "override_loot_table_to_display", "patterns", "pattern"}
+
+// spell writes names in full that a command has left without their namespace, and leaves out what can be none. Of the beings in spawners
+// that is only the kind: what rides on them or what they carry stays as it is.
+func spell(c *nbt.Compound) {
+	for _, where := range named {
+		switch v, _ := c.Get(where); v := v.(type) {
+		case string:
+			spellOut(c, where, v)
+		case *nbt.Compound:
+			spell(v)
+		case *nbt.List:
+			for _, x := range v.Items {
+				if inner, ok := x.(*nbt.Compound); ok {
+					spell(inner)
+				}
+			}
+		}
+	}
+	if being, ok := c.Compound("entity"); ok {
+		if name, ok := being.String("id"); ok {
+			spellOut(being, "id", name)
+		}
+	}
+}
+
+func spellOut(c *nbt.Compound, where, name string) {
+	if full := key.Full(name); full.Valid() {
+		c.Put(where, string(full))
+	} else {
+		c.Delete(where)
+	}
+}
+
 // fillIn puts names, scores and data into the texts of a block entity that has got new ones.
 func (l *level) fillIn(p pos, e blockEntity) {
 	at, env := l.place(p, l.get(p)), &l.b.env
@@ -275,10 +314,10 @@ func newMoving(l *level, _ pos, _ state) entityData { return &movingData{table: 
 const shortStates = 5006
 
 // readState reads both spellings of a state that versions use.
-func (b *Blocks) readState(c *nbt.Compound, name string) state {
+func readState(t *block.Table, c *nbt.Compound, name string) state {
 	v, _ := c.Get(name)
 	if text, ok := v.(string); ok {
-		s, _ := b.table.Find(key.Key(text))
+		s, _ := t.Find(key.Full(text))
 		return s
 	}
 	saved, ok := v.(*nbt.Compound)
@@ -289,7 +328,7 @@ func (b *Blocks) readState(c *nbt.Compound, name string) state {
 	if !ok {
 		id, _ = saved.String("id")
 	}
-	s, ok := b.table.Find(key.Key(id))
+	s, ok := t.Find(key.Full(id))
 	if !ok {
 		return block.Air
 	}
@@ -298,7 +337,7 @@ func (b *Blocks) readState(c *nbt.Compound, name string) state {
 		props, _ = saved.Compound("properties")
 	}
 	if props != nil {
-		info := &b.data.Blocks[b.table.Block(s)]
+		info := &t.Data.Blocks[t.Block(s)]
 		for name, v := range props.All() {
 			if word, ok := v.(string); ok {
 				s, _ = info.With(s, name, word)
@@ -331,6 +370,7 @@ func SavedEntity(e *world.BlockEntity) *nbt.Compound {
 // SetEntityData replaces what the block entity at a place knows. A record that is gone from it goes from the block, too.
 func (b *Blocks) SetEntityData(l *tick.Level, at geom.BlockPos, data *nbt.Compound) bool {
 	lvl := b.of(l)
+	data = lvl.penned(at, data)
 	d := lvl.peek(at)
 	held := d != nil && b.table.Has(lvl.get(at), block.HasRecord) && (d.fired || d.Machine != nil && d.Machine.Working() != 0)
 	if !lvl.describe(at, data) {
@@ -353,7 +393,11 @@ func (l *level) describe(at pos, data *nbt.Compound) bool {
 	ran, _ := before.(*commandData)
 	song := d.song()
 	e.Extra = data.Clone()
+	spell(e.Extra)
 	switch k := l.kind(l.get(at)); {
+	case k.is(hive):
+		l.b.readBees(e.Extra)
+		e.Data = k.plain(e)
 	case d != nil: // stays, because plugins hold it and players look into it
 		d.read(e.Extra)
 	case k.read != nil:

@@ -5,6 +5,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
 const (
@@ -16,26 +18,35 @@ const (
 
 // blow lets a player sound a horn. Its own client hears it without being told.
 func (s *Entities) blow(p *Player, off bool, st item.Stack) bool {
-	about := s.compoundPart(st, hornPart)
-	if name, ok := s.part(st, hornPart).(string); ok {
-		r := s.data.Reg[instruments]
-		if id := r.ID(key.Full(name)); id >= 0 && int(id) < len(r.Values) {
-			about = r.Values[id]
-		}
-	}
+	about := s.instrumentOf(st)
 	sound, ok := soundOf(first(about.Get("sound_event")))
 	if !ok {
 		return false
 	}
-	ticks := int32(decimal(about, "use_duration", 0) * perSecond)
+	ticks := s.toots(st)
 	s.begin(p, using{what: blowsHorn, off: off, st: st, lasts: ticks})
-	s.soundAlong(p.Entity, sound, sourceRecords, float32(min(decimal(about, "range", 0), farthestHorn)/reachOfOneBlock), 1, p.Entity)
+	s.soundAlong(p.Entity, loot.Tone{Name: sound}, sourceRecords, float32(min(decimal(about, "range", 0), farthestHorn)/reachOfOneBlock), 1, p.Entity)
 	s.noise(p.Entity, noise.Instrument)
 	if points := number(about, "durability_damage", 0); points > 0 {
 		s.blunt(p, p.slot(off), st, points)
 	}
 	s.SetCooldown(p, s.groupOf(st), ticks)
 	return true
+}
+
+// instrumentOf returns what the registry or the item itself says about a horn.
+func (s *Entities) instrumentOf(st item.Stack) *nbt.Compound {
+	if name, ok := s.part(st, hornPart).(string); ok {
+		r := s.data.Reg[instruments]
+		if id := r.ID(key.Full(name)); id >= 0 && int(id) < len(r.Values) {
+			return r.Values[id]
+		}
+	}
+	return s.compoundPart(st, hornPart)
+}
+
+func (s *Entities) toots(st item.Stack) int32 {
+	return int32(decimal(s.instrumentOf(st), "use_duration", 0) * perSecond)
 }
 
 // brush goes on brushing the block in front of a player. It is false when there is none.

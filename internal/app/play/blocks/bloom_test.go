@@ -2,11 +2,15 @@ package blocks
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -27,6 +31,108 @@ func TestEyeblossomsFollowTheNight(t *testing.T) {
 		randomBlossom(s.l, p3(2, 1, 0), s.l.get(p3(2, 1, 0)))
 		s.run(20)
 		s.expect(p3(0, 1, 0), "closed_eyeblossom")
+	})
+}
+
+// Each flower that opens or closes throws up one spark, the faster the farther it flies.
+func TestEyeblossomsSparkle(t *testing.T) {
+	whereKnown(t, "minecraft:open_eyeblossom", func(t *testing.T, s *scene) {
+		at, pots := p3(0, 1, 0), []string{"", "potted_"}
+		if s.b.data.ID("minecraft:block", "minecraft:potted_open_eyeblossom") == registry.None {
+			pots = pots[:1]
+		}
+		s.put(p3(0, 0, 0), "dirt")
+		for _, pot := range pots {
+			for range 200 {
+				for _, c := range []struct {
+					from  string
+					time  int64
+					color int32
+				}{{"closed", 14000, 16545810}, {"open", 24000, 6250335}} {
+					s.put(at, pot+c.from+"_eyeblossom")
+					s.sky.time, s.news.specks = c.time, nil
+					randomBlossom(s.l, at, s.l.get(at))
+					if len(s.news.specks) != 1 {
+						t.Fatalf("%d particles of a %s%s flower", len(s.news.specks), pot, c.from)
+					}
+					m := s.news.specks[0]
+					way := m.Options.(*nbt.Compound)
+					color, _ := way.Int32("color")
+					ticks, _ := way.Int32("duration")
+					target, _ := way.List("target")
+					side, up := target.Items[0].(float64)-0.5, target.Items[1].(float64)-1.5
+					most := float64(ticks+1) / 20
+					if color != c.color || ticks < 10 || ticks > 29 || math.Abs(side) > most/2 || up < float64(ticks)/20 || up > 2*most || m.At != block.Middle(at) || m.Count != 1 || m.Force || m.Always {
+						t.Fatalf("%s%s: %+v with %v", pot, c.from, m, way)
+					}
+				}
+			}
+		}
+	})
+}
+
+// Flowers in the ground tell those around them, by the straight way between them. Pots neither tell nor listen.
+func TestEyeblossomsTellEachOther(t *testing.T) {
+	whereKnown(t, "minecraft:open_eyeblossom", func(t *testing.T, s *scene) {
+		s.fill(p3(-5, 0, -5), p3(5, 0, 5), "dirt")
+		s.sky.time = 14000
+		at := p3(0, 1, 0)
+		for _, c := range []struct {
+			to          pos
+			least, most int
+		}{{p3(1, 1, 0), 5, 10}, {p3(1, 1, 1), 7, 14}, {p3(-2, 1, 1), 11, 22}, {p3(3, 1, -3), 21, 42}, {p3(4, 1, 0), 0, 0}} {
+			first, last := 99, 0
+			for range 60 {
+				s.put(at, "closed_eyeblossom")
+				s.put(c.to, "closed_eyeblossom")
+				randomBlossom(s.l, at, s.l.get(at))
+				n := 0
+				for n < 50 && s.name(c.to) == "closed_eyeblossom" {
+					s.run(1)
+					n++
+				}
+				if n == 50 {
+					n = 0
+				}
+				first, last = min(first, n), max(last, n)
+			}
+			if s.put(c.to, "air"); first < c.least || last > c.most || last == 0 && c.most > 0 {
+				t.Errorf("one at %v follows after %d to %d ticks, not %d to %d", c.to, first, last, c.least, c.most)
+			}
+		}
+	})
+	whereKnown(t, "minecraft:potted_open_eyeblossom", func(t *testing.T, s *scene) {
+		s.fill(p3(0, 0, 0), p3(1, 0, 0), "dirt")
+		s.sky.time = 14000
+		at := p3(0, 1, 0)
+		for _, c := range [][2]string{{"potted_", "potted_"}, {"potted_", ""}, {"", "potted_"}} {
+			s.put(at, c[0]+"closed_eyeblossom")
+			s.put(p3(1, 1, 0), c[1]+"closed_eyeblossom")
+			randomBlossom(s.l, at, s.l.get(at))
+			s.run(50)
+			s.expect(at, c[0]+"open_eyeblossom")
+			s.expect(p3(1, 1, 0), c[1]+"closed_eyeblossom")
+		}
+	})
+}
+
+// On moss an egg shows that it is warm, when it is put down and with each crack.
+func TestWarmSnifferEggsSparkle(t *testing.T) {
+	whereKnown(t, "minecraft:sniffer_egg", func(t *testing.T, s *scene) {
+		crack, at := s.b.data.LevelEvents["PARTICLES_EGG_CRACK"], p3(0, 1, 0)
+		for floor, want := range map[string]int{"moss_block": 3, "dirt": 0, "pale_moss_block": 0} {
+			if s.b.data.ID("minecraft:block", key.MC(floor)) == registry.None {
+				continue
+			}
+			s.put(p3(0, 0, 0), floor)
+			s.news.happens, s.crowd.hatched = nil, nil
+			s.put(at, "sniffer_egg")
+			s.until(int(Usual().Hatch)+3*snifferLate, "a sniffer", func() bool { return len(s.crowd.hatched) > 0 })
+			shown := slices.DeleteFunc(s.news.happens, func(m out.WorldEvent) bool { return m.Code != crack })
+			if len(shown) != want || want > 0 && (shown[0].Pos != at || shown[0].Data != 0) {
+				t.Errorf("on %s: %+v", floor, shown)
+			}
+		}
 	})
 }
 

@@ -4,10 +4,12 @@ import com.destroystokyo.paper.brigadier.BukkitBrigadierCommandSource;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import gopher.boot.HostContext;
+import gopher.live.Live;
 import gopher.nms.Internals;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import java.util.List;
 import java.util.function.Predicate;
+import java.util.logging.Level;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.ComponentLike;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -26,6 +28,8 @@ public abstract class CommandSource implements CommandSourceStack, BukkitBrigadi
             new SimpleCommandExceptionType(new TextMessage(Component.translatable("permissions.requires.player")));
     private static final SimpleCommandExceptionType NEEDS_ENTITY =
             new SimpleCommandExceptionType(new TextMessage(Component.translatable("permissions.requires.entity")));
+
+    private static volatile boolean failed;
 
     private CommandSender sender;
     private Entity executor;
@@ -46,7 +50,15 @@ public abstract class CommandSource implements CommandSourceStack, BukkitBrigadi
     }
 
     private static CommandSourceStack create(CommandSender sender, Entity executor, Location location) {
-        CommandSourceStack official = Internals.source(sender, executor, location);
+        CommandSourceStack official = null;
+        try {
+            official = Internals.source(sender, executor, location);
+        } catch (RuntimeException e) {
+            if (!failed) {
+                failed = true;
+                Live.logger().log(Level.SEVERE, "The code of Minecraft cannot describe " + sender.getName() + ", who wants to use commands", e);
+            }
+        }
         return official == null ? plain(sender, executor, location) : official;
     }
 

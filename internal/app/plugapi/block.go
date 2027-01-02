@@ -12,6 +12,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/chunks"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -93,6 +94,8 @@ func viewIn(c *world.Column, p geom.BlockPos) BlockView {
 	return v
 }
 
+const signEditor = "allowed_editor" // who may write on a sign, which its data do not have
+
 func (o ops) BlockView(w int32, p geom.BlockPos) (BlockView, error) {
 	l, c, err := o.api.chunk(w, p.Chunk())
 	if err != nil {
@@ -101,6 +104,9 @@ func (o ops) BlockView(w int32, p geom.BlockPos) (BlockView, error) {
 	v := viewIn(c, p)
 	if b := o.api.game.Blocks; b != nil {
 		if saved := b.Saved(l, p); saved != nil {
+			if who := b.Writer(l, p); who != (entity.UUID{}) {
+				saved = saved.Clone().Put(signEditor, who.String())
+			}
 			v.Data = saved
 			if held := b.Held(l, p); held != nil {
 				v.Held = o.api.shelfAt(l, p, held)
@@ -421,6 +427,9 @@ func (o ops) BlockSetEntity(w int32, p geom.BlockPos, data any) error {
 	}
 	if !ok || !o.api.game.Blocks.SetSaved(l, p, c) {
 		return fmt.Errorf("%w: no block entity at %d %d %d", ErrState, p.X, p.Y, p.Z)
+	}
+	if !c.Has(signEditor) {
+		o.api.game.Blocks.Lend(l, p, entity.UUID{})
 	}
 	return nil
 }

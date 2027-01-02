@@ -1,6 +1,9 @@
 package container
 
 import (
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
@@ -78,6 +81,64 @@ func TestFurnaceCooks(t *testing.T) {
 	f.Tick()
 	if n := testing.AllocsPerRun(100, func() { f.Tick() }); n != 0 {
 		t.Errorf("a burning furnace costs %v allocations", n)
+	}
+}
+
+func TestBurningFurnaceFollowsRecipes(t *testing.T) {
+	p := newTester(t, newBook(t, testData()), nil)
+	f := NewFurnace(p.book, recipe.Furnace)
+	ore := p.of("raw_iron", 2)
+	f.Slots.Set(furnaceInput, ore)
+	f.Slots.Set(furnaceFuel, p.of("coal", 2))
+	for range 3 {
+		f.Tick()
+	}
+	// The input stays the same while a plugin replaces its recipe.
+	r := recipe.Cooking{Name: "test:alternate", Exact: []item.Stack{ore}, Result: p.of("sponge", 1), Ticks: 10}
+	if err := p.book.AddCooking(recipe.Furnace, r); err != nil {
+		t.Fatal(err)
+	}
+	for range 7 {
+		f.Tick()
+	}
+	if got := f.Slots.Take(furnaceResult, 1); got != r.Result {
+		t.Fatal("did not use the new recipe", got)
+	}
+	p.book.Remove(r.Name)
+	for range 10 {
+		f.Tick()
+	}
+	if got := f.Slots.Get(furnaceResult); got != p.of("iron_ingot", 1) {
+		t.Fatal("kept the removed recipe", got)
+	}
+
+	other := NewFurnace(p.book, recipe.Furnace)
+	other.Slots.Set(furnaceInput, p.of("wet_sponge", 1))
+	other.Slots.Set(furnaceFuel, p.of("coal", 1))
+	for range 9 {
+		other.Tick()
+	}
+	saved := nbt.NewCompound()
+	other.Write(saved)
+	f.Read(saved)
+	f.Tick()
+	if got := f.Slots.Get(furnaceResult); got != p.of("sponge", 1) {
+		t.Fatal("used a recipe from before the read", got)
+	}
+}
+
+func BenchmarkBurningFurnace(b *testing.B) {
+	p := newTest(b)
+	f := NewFurnace(p.book, recipe.Furnace)
+	ore, fuel := p.of("raw_iron", 64), p.of("coal", 64)
+	b.ReportAllocs()
+	for b.Loop() {
+		if f.Slots.Get(furnaceInput).Empty() {
+			f.Slots.Set(furnaceInput, ore)
+			f.Slots.Set(furnaceFuel, fuel)
+			f.Slots.Set(furnaceResult, item.Stack{})
+		}
+		f.Tick()
 	}
 }
 
@@ -584,6 +645,45 @@ func TestStonecutter(t *testing.T) {
 	p.expect("coal cannot be cut", 1, item.Stack{})
 }
 
+// Measured with 96 seeds and 14 kinds of items at official servers, whose offers and results are the same in all versions.
+func TestSeedsGiveTheOffersOfTheGame(t *testing.T) {
+	eachVersion(t, func(p *tester, _ *registry.Data) {
+		for _, c := range []struct {
+			seed, shelves int32
+			item          string
+			costs, levels [3]int16
+			hints         [3]string
+			button        int32
+			gets          []any
+		}{
+			{0, 15, "iron_sword", [3]int16{8, 13, 30}, [3]int16{2, 2, 3}, [3]string{"unbreaking", "smite", "looting"}, 0, []any{"smite", 2, "unbreaking", 2}},
+			{1, 15, "book", [3]int16{4, 12, 30}, [3]int16{1, 2, 2}, [3]string{"protection", "power", "thorns"}, 0, []any{"protection", 1}},
+			{-1, 15, "diamond_pickaxe", [3]int16{5, 11, 30}, [3]int16{1, 2, 3}, [3]string{"unbreaking", "unbreaking", "unbreaking"}, 1, []any{"efficiency", 2, "unbreaking", 2}},
+			{-1, 0, "diamond_pickaxe", [3]int16{1, 0, 6}, [3]int16{1, -1, 1}, [3]string{"unbreaking", "", "efficiency"}, 2, []any{"efficiency", 1, "unbreaking", 1}},
+		} {
+			p.seed, p.creative = c.seed, true
+			p.open(p.EnchantingTable(Station{}, func() int32 { return c.shelves }))
+			p.put(0, p.of(c.item, 1))
+			p.Sync()
+			what := fmt.Sprintf("%s with %d shelves and seed %d", c.item, c.shelves, c.seed)
+			for i := range int16(3) {
+				hint := strings.TrimPrefix(string(p.c.Name(enchant.Registry, registry.ID(p.props[4+i]))), "minecraft:")
+				if p.props[i] != c.costs[i] || hint != c.hints[i] || p.props[7+i] != c.levels[i] {
+					t.Errorf("%s: button %d costs %d and shows %q %d, want %d, %q %d", what, i, p.props[i], hint, p.props[7+i], c.costs[i], c.hints[i], c.levels[i])
+				}
+			}
+			p.Button(in.ContainerButton{Container: p.Window().ID(), Button: c.button})
+			p.Sync()
+			result := c.item
+			if result == "book" {
+				result = "enchanted_book"
+			}
+			p.expect(what, 0, p.enchanted(result, c.gets...))
+			p.leave()
+		}
+	})
+}
+
 func TestLoom(t *testing.T) {
 	p := newTest(t)
 	p.open(p.Loom(Station{}))
@@ -626,6 +726,46 @@ func TestLoom(t *testing.T) {
 		p.put(0, p.with(p.of("white_banner", 1), p.c.Types.BannerPatterns, odd))
 		p.Sync()
 		p.expect("layers that cannot be read", 3, item.Stack{})
+	}
+}
+
+// What windows tell about choices when they open, and when something is put in.
+func TestNumbersOfNewWindows(t *testing.T) {
+	none := []int16{0, 0, 0, 0, -1, -1, -1, -1, -1, -1}
+	for _, x := range []struct {
+		what, puts  string
+		opens       func(p *tester) *Window
+		first, then []int16
+		counts      int32
+	}{
+		{"stonecutter", "stone", func(p *tester) *Window { return p.Stonecutter(Station{}) }, []int16{0}, []int16{-1}, -1},
+		{"loom", "white_banner", func(p *tester) *Window { return p.Loom(Station{}) }, []int16{0}, []int16{-1}, -1},
+		{"enchanting table", "coal", func(p *tester) *Window { return p.EnchantingTable(Station{}, func() int32 { return 0 }) }, none, nil, 0},
+	} {
+		p := newTest(t)
+		told := func() (list []int16) {
+			for _, m := range p.sent {
+				if m, ok := m.(*out.ContainerProperty); ok {
+					list = append(list, m.Value)
+				}
+			}
+			p.sent = nil
+			return list
+		}
+		p.open(x.opens(p))
+		p.Sync()
+		if got := told(); !slices.Equal(got, x.first) {
+			t.Errorf("%s opens with %v, want %v", x.what, got, x.first)
+		}
+		if got := p.Window().Numbers()[0]; got != x.counts {
+			t.Errorf("plugins see %d in a new %s, want %d", got, x.what, x.counts)
+		}
+		p.put(0, p.of(x.puts, 1))
+		p.Sync()
+		p.Sync()
+		if got := told(); !slices.Equal(got, x.then) {
+			t.Errorf("%s with %s tells %v, want %v", x.what, x.puts, got, x.then)
+		}
 	}
 }
 
@@ -868,6 +1008,47 @@ func TestPackStations(t *testing.T) {
 		if n := len(p.c.Data.Tags[patternRegistry]["minecraft:no_item_required"]); n < 30 {
 			t.Errorf("%d patterns without an item", n)
 		}
+	})
+}
+
+// Measured: looms number the patterns as the files of a tag list them, and as an item names them itself.
+func TestLoomsShowPatternsInTheirOrder(t *testing.T) {
+	layers := func(p *tester) (names []string) {
+		v, _ := p.c.Get(p.at(3), p.c.Types.BannerPatterns)
+		for i := range item.Length(v) {
+			name, _ := item.Element(v, i).(*nbt.Compound).String("pattern")
+			names = append(names, strings.TrimPrefix(name, "minecraft:"))
+		}
+		return names
+	}
+	check := func(p *tester, pattern item.Stack, buttons map[int32]string) {
+		p.t.Helper()
+		for n, want := range buttons {
+			p.open(p.Loom(Station{}))
+			p.put(0, p.of("white_banner", 1))
+			p.put(1, p.of("red_dye", 1))
+			p.put(2, pattern)
+			p.Sync()
+			p.Button(in.ContainerButton{Container: p.Window().ID(), Button: n})
+			p.Sync()
+			if got := layers(p); !slices.Equal(got, []string{want}) {
+				p.t.Errorf("button %d gives %q, want %q", n, got, want)
+			}
+			p.leave()
+		}
+	}
+	d := testData()
+	id := func(name key.Key) registry.ID { return d.ID(patternRegistry, name) }
+	d.Tags[patternRegistry]["x:some"] = []registry.ID{id("minecraft:base"), id("minecraft:cross"), id("minecraft:stripe_top")}
+	d.Renew(&registry.Fresh{Order: map[key.Key]map[key.Key][]registry.ID{patternRegistry: {"x:some": {id("minecraft:cross"), id("minecraft:stripe_top"), id("minecraft:base")}}}})
+	p := newTester(t, newBook(t, d), nil)
+	provides := func(v any) item.Stack {
+		return p.with(p.of("creeper_banner_pattern", 1), p.c.Types.ProvidesBannerPatterns, v)
+	}
+	check(p, provides("#x:some"), map[int32]string{0: "cross", 1: "stripe_top", 2: "base"})
+	check(p, provides(nbt.NewList(nbt.String, "stripe_top", "minecraft:base", "stripe_top", "cross")), map[int32]string{0: "stripe_top", 1: "base", 2: "cross"})
+	eachVersion(t, func(p *tester, _ *registry.Data) {
+		check(p, item.Stack{}, map[int32]string{0: "square_bottom_left", 1: "square_bottom_right", 5: "stripe_top", 13: "cross", 23: "circle", 31: "gradient_up"})
 	})
 }
 

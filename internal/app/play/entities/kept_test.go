@@ -114,7 +114,7 @@ func TestDescribe(t *testing.T) {
 			}
 		}
 	}
-	has(cow, `{Air:300s,Fire:0s,HurtTime:0s,DeathTime:0s,Age:0,InLove:0,AbsorptionAmount:0f,PersistenceRequired:0b,NoAI:0b,Invulnerable:0b,PortalCooldown:0}`)
+	has(cow, `{Air:300s,Fire:0s,HurtTime:0s,DeathTime:0s,Age:0,InLove:0,AbsorptionAmount:0f,PersistenceRequired:0b,Invulnerable:0b,PortalCooldown:0,Brain:{memories:{}}}`)
 	has(zombie, `{Air:300s,CanBreakDoors:0b,IsBaby:0b,CanPickUpLoot:0b,LeftHanded:0b}`)
 	has(thing, `{Air:300s,Invulnerable:0b,Fire:0s}`)
 	b.Hurt(cow, b.Damage("minecraft:magic"), 1)
@@ -143,7 +143,7 @@ func TestOddData(t *testing.T) {
 	equal(t, "fire", fire, 100)
 	equal(t, "tags", strings.Join(e.Tags, " "), "cow more")
 	equal(t, "a name that is no text", saved.Has("CustomName"), false)
-	for name, want := range map[string]string{`{text:"Bob"}`: `"Bob"`, `{text:"Bob",color:"red"}`: `{text:"Bob",color:"red"}`, `{selector:"@s"}`: `{selector:"@s"}`} {
+	for name, want := range map[string]string{`{text:"Bob"}`: `"Bob"`, `{text:"Bob",color:"red"}`: `{text:"Bob",color:"red"}`, `{selector:"@s"}`: `{selector:"@s"}`, `["",{selector:"@s"}]`: `{text:"",extra:[{selector:"@s"}]}`} {
 		v, _ := nbt.Parse(name)
 		if err := b.Rewrite(e, b.Save(e).Put("CustomName", v).PutBool("Silent", false)); err != nil {
 			t.Fatal(err)

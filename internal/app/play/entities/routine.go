@@ -158,7 +158,7 @@ func roams(rank int8) goal {
 		if homeless {
 			odds = nightOdds
 		}
-		if t.e.Age < dutyEvery || len(t.e.Riders) > 0 || t.meetsNow(x) || dice.below(odds) != 0 || !t.mayLook() {
+		if t.e.Age < dutyEvery || len(t.e.Riders) > 0 || t.meetsNow(x) || dice.below(odds) != 0 || t.homestead().reach >= 0 || !t.mayLook() {
 			return false
 		}
 		if t.m.fluids.Water > 0 {

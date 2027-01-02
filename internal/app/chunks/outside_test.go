@@ -210,7 +210,7 @@ func TestSettling(t *testing.T) {
 		return c, mobs, err
 	})
 	l := f.level(0)
-	first := f.Ticket(l, at(-2, 0), 1, 0)
+	first := f.Ticket(l, at(-2, 0), 1, -1)
 	f.until("some chunks", func() bool { return f.allIn(at(-2, 0), 1) })
 	f.ticks(3)
 	if len(calls) != 0 {

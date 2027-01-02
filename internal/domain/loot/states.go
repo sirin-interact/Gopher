@@ -15,6 +15,18 @@ type stateSource func(r enchant.Rand, w World, at geom.BlockPos) (registry.State
 
 const stateFolder = "worldgen/block_state_provider"
 
+// shortNames is the first protocol in which choices have shorter names, may be written out as the block alone and are files of their own.
+const shortNames = 777
+
+// ruledStates is the first protocol in which enchantments may choose blocks by rules.
+const ruledStates = 775
+
+var longNames = map[string]string{
+	"minecraft:simple_state_provider": "minecraft:simple", "minecraft:weighted_state_provider": "minecraft:weighted", "minecraft:rotated_block_provider": "minecraft:rotated",
+	"minecraft:randomized_int_state_provider": "minecraft:randomized_int", "minecraft:rule_based_state_provider": "minecraft:rule_based",
+	"minecraft:noise_provider": "minecraft:noise", "minecraft:dual_noise_provider": "minecraft:dual_noise", "minecraft:noise_threshold_provider": "minecraft:noise_threshold",
+}
+
 func always(s registry.State) stateSource {
 	return func(enchant.Rand, World, geom.BlockPos) (registry.State, bool) { return s, true }
 }
@@ -30,15 +42,23 @@ func (p *parser) states(n datafile.Node) stateSource {
 }
 
 func (p *parser) choice(n datafile.Node) stateSource {
-	if n.IsText() {
+	old := p.items.Data.Version.Protocol < shortNames
+	if n.IsText() && !old {
 		from := stateSource(nowhere)
 		p.include(stateFolder, n, func(p *parser, doc datafile.Node) { from = p.states(doc) })
 		return from
 	}
-	if n.Field("id").Present() {
+	if n.Field("id").Present() && !old {
 		return always(p.oneState(n))
 	}
-	switch kind := n.Field("type").Name(); kind {
+	kind := n.Field("type").Name()
+	if old {
+		kind = longNames[kind]
+	}
+	if kind == "minecraft:rule_based" && p.items.Data.Version.Protocol < ruledStates {
+		kind = ""
+	}
+	switch kind {
 	case "minecraft:simple":
 		return always(p.oneState(n.Field("state")))
 	case "minecraft:copy_properties":
@@ -64,21 +84,9 @@ func (p *parser) choice(n datafile.Node) stateSource {
 	case "minecraft:rule_based":
 		return p.ruled(n)
 	case "minecraft:noise", "minecraft:dual_noise", "minecraft:noise_threshold":
-		var list []registry.State
-		for _, field := range [...]string{"states", "low_states", "default_state", "high_states"} {
-			for _, one := range n.Field(field).List() {
-				list = append(list, p.oneState(one))
-			}
-		}
-		if len(list) == 0 {
-			n.Failf("want states")
-			return nowhere
-		}
-		return func(r enchant.Rand, _ World, _ geom.BlockPos) (registry.State, bool) {
-			return list[r.IntN(len(list))], true
-		}
+		return p.patched(n, kind)
 	default:
-		n.Failf("unknown choice of a block %q", kind)
+		n.Failf("unknown choice of a block %q", n.Field("type").Name())
 		return nowhere
 	}
 }
@@ -153,18 +161,21 @@ func (p *parser) rotated(n datafile.Node) stateSource {
 	if to := n.Field("direction"); to.Present() {
 		fixed = sideNamed(to)
 	}
-	return p.altered(n.Field("state"), func(r enchant.Rand, b *registry.Block, s registry.State) registry.State {
-		for name, words := range map[string][6]string{"axis": axes, "facing": sides} {
-			i := b.Property(name)
-			if i < 0 {
-				continue
-			}
-			if fixed < 0 {
-				s = b.WithIndex(s, i, r.IntN(len(b.Props[i].Values)))
-			} else {
-				s, _ = b.With(s, name, words[fixed])
-			}
+	from := n.Field("state")
+	if d := p.items.Data; d.Version.Protocol < shortNames { // where it turns nothing but an axis
+		s := p.oneState(from)
+		return func(r enchant.Rand, _ World, _ geom.BlockPos) (registry.State, bool) {
+			s, _ := d.BlockOf(s).With(s, "axis", axes[r.IntN(len(axes))])
+			return s, true
 		}
+	}
+	return p.altered(from, func(r enchant.Rand, b *registry.Block, s registry.State) registry.State {
+		side := fixed
+		if side < 0 {
+			side = r.IntN(len(sides))
+		}
+		s, _ = b.With(s, "axis", axes[side])
+		s, _ = b.With(s, "facing", sides[side]) // one that the block does not know changes nothing
 		return s
 	})
 }

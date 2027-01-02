@@ -2,6 +2,7 @@ package entities
 
 import (
 	"math"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -328,6 +329,22 @@ func (s *Entities) Show(e *entity.Entity, slot entity.Slot, v any) bool {
 		}
 	case *Mannequin:
 		return s.showMannequin(e, x, slot, v)
+	case vessel:
+		switch h := x.hull(); slot {
+		case s.known.cracks:
+			h.Damage, _ = v.(float32)
+		case s.known.rocking:
+			h.rocking, _ = v.(int32)
+		case s.known.leaning:
+			h.side, _ = v.(int32)
+		}
+	}
+	if s.reacts(e) {
+		e.Replace(slot, v)
+		if s.spread(e); s.roomOf(e) != nil {
+			s.roomOf(e).ents.Moved(e)
+		}
+		return true
 	}
 	return false
 }
@@ -383,7 +400,9 @@ func (s *Entities) Signal(l *tick.Level, at geom.BlockPos, side geom.Face) int {
 // --- the wall it hangs on -----------------------------------------------------------------------------------------------
 
 func (h *Hanging) bind(s *Entities, l *tick.Level, id entity.ID) {
-	h.wait = 1 + int32(id)%s.rooms[l.Index].set.HangingCheck
+	if h.wait == 0 {
+		h.wait = 1 + int32(id)%s.rooms[l.Index].set.HangingCheck
+	}
 	h.fall = func(*tick.Tick) { s.comeDown(l, id) }
 }
 
@@ -460,9 +479,14 @@ func (s *Entities) unhang(e *entity.Entity, h *Hanging, why Unhanging, by *entit
 	return true
 }
 
-// Dislodge takes something off its wall that a piston pushes. It returns false for everything that does not hang.
+// unmoved are the classes of beings that stay where they are, whatever pushes them.
+var unmoved = [...]string{"AreaEffectCloud", "Interaction", "OminousItemSpawner"}
+
+// Dislodge takes something off its wall that a piston or a lid pushes. It returns false for everything that has to move instead.
 func (s *Entities) Dislodge(e *entity.Entity) bool {
 	switch x := e.Logic.(type) {
+	case *Player:
+		return x.Mode == Spectator
 	case *Hanging:
 		if !x.Fixed && s.unhang(e, x, ByLoss, nil) {
 			s.noise(e, noise.Die)
@@ -474,7 +498,7 @@ func (s *Entities) Dislodge(e *entity.Entity) bool {
 			s.noise(e, noise.Die)
 		}
 	default:
-		return false
+		return slices.Contains(unmoved[:], s.Types.Info(e.Type).Class)
 	}
 	return true
 }

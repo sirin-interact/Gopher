@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -16,6 +17,7 @@ type Walker struct {
 	Swims         bool // stays at the surface of water
 	Free          bool // needs no ground
 	Slants        bool // goes up and down while it goes to a side, when it is free
+	Brushes       bool // stays as far above plants as above the ground
 	Dives         bool // rather goes up or down than to a side when both are as good, only with Free
 	Surfaces      bool // also gets into the air right above water
 	Rails         bool // stands on rails, and does not mind others then
@@ -200,7 +202,9 @@ func (f *Finder) judge(p geom.BlockPos) (Kind, float32) {
 			for dy := range f.who.Height {
 				k := f.stand(geom.BlockPos{X: p.X + dx, Y: p.Y + dy, Z: p.Z + dz}, dy == 0)
 				c := costs[k]
-				if k == Open && c < 0 && f.who.Surfaces && f.kindAt(up(p, -1)) == Water {
+				if k == Open && dy == 0 && f.who.Brushes && f.grows(up(p, -1)) {
+					k, c = Walkable, costs[Walkable]
+				} else if k == Open && c < 0 && f.who.Surfaces && f.kindAt(up(p, -1)) == Water {
 					c = surfacing
 				} else if k == Rail && f.who.Rails {
 					c = 0
@@ -215,6 +219,12 @@ func (f *Finder) judge(p geom.BlockPos) (Kind, float32) {
 		}
 	}
 	return kind, worst
+}
+
+// grows reports whether a plant or the like is in a block, through which everybody walks.
+func (f *Finder) grows(p geom.BlockPos) bool {
+	s, ok := f.Blocks.Get(p)
+	return ok && f.terrain.kinds[s] == Open && f.terrain.data.States[s].Flags&registry.Air == 0
 }
 
 // stand is kindAt with a look at what is below and, for feet, around.
@@ -416,7 +426,11 @@ func (f *Finder) fall(p geom.BlockPos) int32 {
 // sink returns the bottom of the water at a node.
 func (f *Finder) sink(i int32) int32 {
 	for {
-		below := f.look(up(f.nodes[i].at, -1))
+		at := up(f.nodes[i].at, -1)
+		if f.kindAt(at) != Water { // the head can still be in water when the feet are not
+			return i
+		}
+		below := f.look(at)
 		if below == noNode || f.nodes[below].kind != Water {
 			return i
 		}
@@ -564,6 +578,20 @@ func (f *Finder) Surface(p geom.BlockPos) geom.BlockPos {
 			return p
 		}
 		p.Y++
+	}
+	return p
+}
+
+// Bed returns the lowest place in the water at p, or p itself where there is none.
+func (f *Finder) Bed(p geom.BlockPos) geom.BlockPos {
+	if f.kindAt(p) != Water {
+		return p
+	}
+	for range farthest {
+		if f.kindAt(up(p, -1)) != Water {
+			return p
+		}
+		p.Y--
 	}
 	return p
 }

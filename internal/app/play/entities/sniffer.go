@@ -71,6 +71,7 @@ func snifferKind() *species {
 	k := animal("sniffer", 2, 1.25, 1.25, "minecraft:sniffer_food")
 	k.nature = func() nature { return &Sniffer{} }
 	k.brained(0, false, snifferSated, 2)
+	k.rejoins = 0
 	k.goals = slices.DeleteFunc(k.goals, func(g goal) bool { return g.name == "follow_parent" || g.name == "water_avoiding_random_stroll" })
 	k.goals = append(k.goals, snifferSearches(4), snifferStrolls(5), gazes(7, gaze{player: 0.5}))
 	k.costs[path.Water], k.costs[path.OnSnow] = -1, -1

@@ -227,18 +227,33 @@ func joins(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 	}
 }
 
-// guards makes a pet hunt whoever hurts its owner, and whom its owner hurts.
+// guards makes a pet hunt whoever hurts its owner, and assists whom its owner hurts. What came last counts.
 func guards(rank int8) goal {
-	return goal{name: "owner_hurt_by", rank: rank, uses: aims, begin: func(t *thought) bool {
+	return sides("owner_hurt_by", rank, func(t *thought, l *Living) (entity.ID, int32, Aim) {
+		if l.struckAt > l.blamedAt && t.may("owner_hurt") {
+			return 0, 0, ForOwner
+		}
+		return l.attacker, l.blamedAt, ForOwner
+	})
+}
+
+func assists(rank int8) goal {
+	return sides("owner_hurt", rank, func(t *thought, l *Living) (entity.ID, int32, Aim) {
+		if l.struckAt <= l.blamedAt && t.may("owner_hurt_by") {
+			return 0, 0, WithOwner
+		}
+		return l.struck, l.struckAt, WithOwner
+	})
+}
+
+func sides(name string, rank int8, foe func(*thought, *Living) (by entity.ID, at int32, why Aim)) goal {
+	return goal{name: name, rank: rank, uses: aims, begin: func(t *thought) bool {
 		o := t.master()
 		if o == nil || t.m.Nature.(pet).pet().Sits {
 			return false
 		}
-		l, x := LivingOf(o), t.m.Nature.(pet).pet()
-		by, at, why := l.attacker, l.blamedAt, ForOwner
-		if l.struckAt > at {
-			by, at, why = l.struck, l.struckAt, WithOwner
-		}
+		x := t.m.Nature.(pet).pet()
+		by, at, why := foe(t, LivingOf(o))
 		if by == 0 || at == x.heard || o.Age-at > blameTicks {
 			return false
 		}
@@ -313,18 +328,35 @@ func (s *Entities) befriend(e *entity.Entity, m *Mob, p *Player) bool {
 	return true
 }
 
-// credit remembers whom somebody has hurt, and lets the kills of a pet count for its owner.
+// credit remembers whom somebody has hurt, and lets the kills of a wolf count for its owner.
 func (s *Entities) credit(e *entity.Entity, l *Living, by *entity.Entity) {
 	h := LivingOf(by)
-	if h == nil || by == e {
+	if h == nil {
 		return
 	}
-	h.struck, h.struckAt = e.ID, by.Age
-	if m, ok := by.Logic.(*Mob); ok {
-		if x, ok := m.Nature.(pet); ok && x.pet().owned() && l.attacker == by.ID {
-			l.byPlayer = true
+	if by != e {
+		h.struck, h.struckAt = e.ID, by.Age
+	}
+	if who, ok := Backer(by); ok {
+		l.slayer, l.slainAt = who, e.Age
+		l.byPlayer = l.byPlayer || l.attacker == by.ID
+	}
+}
+
+// Backer returns the player who gets the kills of a being: itself, or the owner of a tamed wolf. Other pets kill for themselves.
+func Backer(e *entity.Entity) (who entity.UUID, ok bool) {
+	if e == nil {
+		return who, false
+	}
+	switch x := e.Logic.(type) {
+	case *Player:
+		return e.UUID, true
+	case *Mob:
+		if w, ok := x.Nature.(*Wolf); ok && w.pet().owned() {
+			return w.pet().Owner, true
 		}
 	}
+	return who, false
 }
 
 // getsUp makes a pet that has been hurt get up. It is a wounded hook.

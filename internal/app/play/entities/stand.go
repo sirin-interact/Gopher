@@ -179,7 +179,7 @@ func (x *Stand) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 	stood, loses := b.OnGround, x.losses(&s.known)
 	_, up := loses.keeps(1)
 	up = e.Keeps(up)
-	traits := entity.Traits{Stance: entity.Stance{Snow: s.lightFooted(x.Gear[Feet])}, Gravity: standWeight, Drag: float32(up), Bounce: loses.bounce, Easy: loses.easy, Living: true}
+	traits := entity.Traits{Stance: entity.Stance{Snow: s.Treads(e) || s.lightFooted(x.Gear[Feet])}, Gravity: standWeight, Drag: float32(up), Bounce: loses.bounce, Easy: loses.easy, Living: true}
 	contact, ok := w.travel(b, &d, &traits)
 	if !ok {
 		e.Next = e.Body
@@ -226,9 +226,9 @@ func (x *Stand) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 	case f.embers > 0:
 		dst = append(dst, touchedLater(e.ID, s.Damage(campfire).Type, f.embers, f.ember))
 	}
-	if f.noticed {
+	if f.noticed || w.treads(b) {
 		l, id := w.room.Level, e.ID
-		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) { s.isInside(l, id) }})
+		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) { s.weighsOn(l, id) }})
 	}
 	if f.strung {
 		dst = append(dst, w.flies(e, speed))
@@ -266,11 +266,14 @@ func (x *Stand) rests(w *worker, e *entity.Entity) bool {
 	if !r.now || x.Fire > 0 || e.Body.Vel != r.speed || e.Body.Pos != x.at || x.boots != x.Gear[Feet] || x.floats != x.weightless(w.s, e) {
 		return false
 	}
-	if x.nap--; x.floats || x.nap > 0 {
+	if x.floats {
 		return true
 	}
-	x.nap = restingGap
 	base, _ := w.room.Blocks.Get(x.ground.Support)
+	if x.nap--; x.nap > 0 {
+		return base == r.base
+	}
+	x.nap = restingGap
 	here, _ := w.room.Blocks.Get(blockAt(e.Body.Pos))
 	return base == r.base && here == r.here
 }
@@ -282,10 +285,10 @@ func (x *Stand) settleDown(w *worker, e *entity.Entity) {
 		r.now = true
 		return
 	}
-	r.now = b.OnGround && x.ground.Supported && b.Pos == e.Body.Pos && b.Vel.X == 0 && b.Vel.Z == 0 && x.fluids.Water <= 0 && x.fluids.Lava <= 0 && x.grip == (geom.Vec3{})
+	r.now = b.OnGround && x.ground.Supported && !x.ground.Sprung && b.Pos == e.Body.Pos && b.Vel.X == 0 && b.Vel.Z == 0 && x.fluids.Water <= 0 && x.fluids.Lava <= 0 && x.grip == (geom.Vec3{})
 	r.base, _ = w.room.Blocks.Get(x.ground.Support)
 	r.here, _ = w.room.Blocks.Get(blockAt(b.Pos))
-	if t := &w.s.touches[w.s.data.States[r.here].Block]; t.kind != harmless || t.inside {
+	if t := &w.s.touches[w.s.data.States[r.here].Block]; t.kind != harmless || t.inside || w.treads(b) || w.space.Drives(x.ground.Support) {
 		r.now = false
 	}
 }

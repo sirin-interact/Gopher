@@ -171,8 +171,7 @@ func catSays(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 // catSeats returns the states that cats sit on: chests, burning furnaces and the feet of beds.
 func (s *Entities) catSeats() []registry.State {
 	const named key.Key = "minecraft:cats_can_sit_on"
-	tags := s.data.TagsOf(blocks)
-	_, known := tags[named]
+	tags, known := s.data.TagsOf(blocks), s.data.Knows(blocks, named)
 	list := s.statesOf(func(b *registry.Block, id registry.ID) bool {
 		if known {
 			return contains(tags[named], id)

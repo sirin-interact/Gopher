@@ -756,6 +756,12 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
 
     @Override
     public void setActiveItemRemainingTime(int ticks) {
+        if (ticks < 0) {
+            throw new IllegalArgumentException("ticks must be >= 0");
+        }
+        if (ticks > getActiveItemUsedTime() + getActiveItemRemainingTime()) {
+            throw new IllegalArgumentException("ticks must be <= item use duration");
+        }
         number(Num.USELEFT, ticks);
     }
 

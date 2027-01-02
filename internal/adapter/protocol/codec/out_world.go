@@ -60,12 +60,13 @@ func addWorld(t *Table) {
 		e.Particle(m.Type, m.Options)
 	}, "level_particles")
 	Out(t, 777, particles, "level_particles")
-	Out(t, 774, olderExplosion, "explode")
-	Out(t, 777, func(e *Encoder, m *out.Explosion) {
-		olderExplosion(e, m)
-		e.Bool(m.Sound != registry.None)
-	}, "explode")
-	Out(t, 779, explosion, "explode")
+	for since, write := range map[int32]func(*Encoder, *out.Explosion, *out.Burst){774: olderExplosion, 777: func(e *Encoder, m *out.Explosion, own *out.Burst) {
+		olderExplosion(e, m, own)
+		e.Bool(loud(m, own))
+	}, 779: explosion} {
+		Out(t, since, func(e *Encoder, m *out.Explosion) { write(e, m, &usualBurst) }, "explode")
+		Out(t, since, func(e *Encoder, m *out.Burst) { write(e, &m.Explosion, m) }, "explode")
+	}
 	OutOf(t, 774, dayTime, "set_time")
 	Out(t, 775, clocks, "set_time")
 	Out(t, 774, func(e *Encoder, m *out.SpawnPoint) {
@@ -147,10 +148,20 @@ func particles(e *Encoder, m *out.Particles) {
 
 const silence = "minecraft:intentionally_empty"
 
+// usualBurst is what an explosion has that is not of a data pack.
+var usualBurst out.Burst
+
 // debris are the particles that clients draw where blocks were: how far and how fast they fly, and how likely each is.
-func debris(e *Encoder, m *out.Explosion) {
+func debris(e *Encoder, m *out.Explosion, own *out.Burst) {
 	if !m.Debris {
-		e.VarInt(0)
+		e.VarInt(int32(len(own.Pieces)))
+		for i := range own.Pieces {
+			x := &own.Pieces[i]
+			e.Particle(x.Type, x.Options)
+			e.F32(x.Scaling)
+			e.F32(x.Speed)
+			e.VarInt(x.Weight)
+		}
 		return
 	}
 	e.VarInt(2)
@@ -165,8 +176,31 @@ func debris(e *Encoder, m *out.Explosion) {
 	}
 }
 
+func loud(m *out.Explosion, own *out.Burst) bool {
+	if own.Tone != nil {
+		return own.Tone.Name != ""
+	}
+	return m.Sound != registry.None
+}
+
+func (e *Encoder) explosionSound(m *out.Explosion, x *out.Tone) {
+	if x == nil {
+		e.Holder(sounds, m.Sound)
+		return
+	}
+	if id, ok := e.codec.lookup(sounds, string(x.Name)); ok && x.Range <= 0 {
+		e.Holder(sounds, id)
+		return
+	}
+	e.VarInt(0)
+	e.Key(x.Name)
+	if e.Bool(x.Range > 0); x.Range > 0 {
+		e.F32(x.Range)
+	}
+}
+
 // olderExplosion stands for a missing particle with one of air, which clients do not draw, and for a missing sound with silence.
-func olderExplosion(e *Encoder, m *out.Explosion) {
+func olderExplosion(e *Encoder, m *out.Explosion, own *out.Burst) {
 	e.Vec(m.At)
 	e.F32(m.Radius)
 	e.I32(m.Blocks)
@@ -174,32 +208,32 @@ func olderExplosion(e *Encoder, m *out.Explosion) {
 		e.Vec(*m.Knock)
 	}
 	if m.Particle != registry.None {
-		e.Particle(m.Particle, nil)
+		e.Particle(m.Particle, own.Options)
 	} else {
 		e.Named(particleTypes, "minecraft:block")
 		e.State(0)
 	}
-	if m.Sound != registry.None {
-		e.Holder(sounds, m.Sound)
+	if loud(m, own) {
+		e.explosionSound(m, own.Tone)
 	} else {
 		e.VarInt(0)
 		e.Key(silence)
 		e.Bool(false)
 	}
-	debris(e, m)
+	debris(e, m, own)
 }
 
-func explosion(e *Encoder, m *out.Explosion) {
+func explosion(e *Encoder, m *out.Explosion, own *out.Burst) {
 	e.Vec(m.At)
 	e.F32(m.Radius)
 	e.I32(m.Blocks)
 	if e.Bool(m.Particle != registry.None); m.Particle != registry.None {
-		e.Particle(m.Particle, nil)
+		e.Particle(m.Particle, own.Options)
 	}
-	if e.Bool(m.Sound != registry.None); m.Sound != registry.None {
-		e.Holder(sounds, m.Sound)
+	if e.Bool(loud(m, own)); loud(m, own) {
+		e.explosionSound(m, own.Tone)
 	}
-	debris(e, m)
+	debris(e, m, own)
 }
 
 // dayTime sends the only clock of 1.21.11, which is in no registry. Until the next message clients count on by themselves.

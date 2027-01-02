@@ -202,6 +202,10 @@ func TestWithersChooseTheirTarget(t *testing.T) {
 	eachVersion(t, func(b *lab) {
 		e := b.summon("wither", at(0.5, 70, 0.5), "")
 		m := func() *witherMind { return b.land.withers.mind(e) }
+		gone, barred := "Targeting wither TARGET_DIED", "Targeting wither TARGET_INVALID"
+		if b.data.Version.Protocol < 775 { // Paper 1.21.11 gives one reason for all
+			gone, barred = "Targeting wither FORGOT_TARGET", "Targeting wither FORGOT_TARGET"
+		}
 		b.ears.refuse = only("Launching", "Hurting cow", "Hurting player", "Hurting pig")
 		far, close := b.witherLure(at(0.5, 64, 20.5)), b.witherLure(at(0.5, 64, -9.5))
 		b.pass(11)
@@ -214,7 +218,7 @@ func TestWithersChooseTheirTarget(t *testing.T) {
 			b.t.Errorf("it does not hunt who hurt it: %v", b.ears.calls)
 		}
 		b.ents.Erase(far, entities.Erased)
-		if b.pass(1); m().heads[0].target != 0 && m().heads[0].target != close.ID || b.ears.count("Targeting wither FORGOT_TARGET") != 1 {
+		if b.pass(1); m().heads[0].target != 0 && m().heads[0].target != close.ID || b.ears.count(gone) != 1 {
 			b.t.Errorf("it hunts somebody who is gone: %v", b.ears.calls)
 		}
 		b.ents.Erase(close, entities.Erased)
@@ -224,6 +228,20 @@ func TestWithersChooseTheirTarget(t *testing.T) {
 		if b.pass(11); m().heads[0].target != p.ID || b.ears.count("Targeting wither CLOSEST_PLAYER") == 0 {
 			b.t.Errorf("it does not hunt a player: %v", b.ears.calls)
 		}
+		b.ears.refuse, b.ears.calls = only("Launching", "Hurting", "Targeting wither FORGOT_TARGET", "Targeting wither CLOSEST_PLAYER"), nil
+		entities.LivingOf(e).Attributes.SetBase(b.s.known.followRange, 2)
+		if b.pass(20); m().heads[0].target != p.ID || b.ears.count("Targeting wither FORGOT_TARGET") != 1 {
+			b.t.Errorf("it gives up a target although somebody objects: %v", b.ears.calls)
+		}
+		b.ears.calls = nil
+		b.ents.SetMode(p, entities.Creative)
+		if b.pass(1); m().heads[0].target != 0 || b.ears.count(barred) != 1 {
+			b.t.Errorf("it hunts somebody in creative mode: %v", b.ears.calls)
+		}
+		b.ents.SetMode(p, entities.Survival)
+		entities.LivingOf(e).Attributes.SetBase(b.s.known.followRange, 40)
+		b.ears.refuse = only("Launching", "Hurting")
+		b.pass(11)
 		b.leave(p)
 		if b.pass(1); m().heads[0].target != 0 || e.Meta[b.s.known.followed[0]] != int32(0) {
 			b.t.Error("it hunts a player who has left")
@@ -257,7 +275,7 @@ func TestWithersChooseTheirTarget(t *testing.T) {
 		pig = b.summon("pig", at(-20.5, 64, 0.5), "{NoAI:1b}")
 		b.pass(11)
 		b.ears.meddle = func(call string, e *entity.Entity, _ any) {
-			if call == "Targeting wither FORGOT_TARGET" {
+			if call == gone {
 				b.ents.Erase(e, entities.Erased)
 			}
 		}
@@ -1216,8 +1234,8 @@ func TestWhatWithersLeave(t *testing.T) {
 			{"a player", func(e *entity.Entity) { b.hit(p, e, 1e6) }, 1, 50},
 			{"a cow", func(e *entity.Entity) { b.ents.Hurt(e, by(cow), 1e6) }, 1, 0},
 			{"a command", func(e *entity.Entity) { b.ents.Kill(e) }, 1, 0},
-			{"a command after a player", func(e *entity.Entity) { b.hit(p, e, 1); b.pass(100); b.ents.Kill(e) }, 1, 50},
-			{"a command long after a player", func(e *entity.Entity) { b.hit(p, e, 1); b.pass(101); b.ents.Kill(e) }, 1, 0},
+			{"a command after a player", func(e *entity.Entity) { b.hit(p, e, 1); b.pass(99); b.ents.Kill(e) }, 1, 50},
+			{"a command long after a player", func(e *entity.Entity) { b.hit(p, e, 1); b.pass(100); b.ents.Kill(e) }, 1, 0},
 			{"a wolf of a player", func(e *entity.Entity) { b.ents.Hurt(e, by(wolf), 1e6) }, 1, 50},
 			{"a command that names a player", func(e *entity.Entity) { entities.Blame(e, p.Entity); b.ents.Kill(e) }, 1, 50},
 			{"a command that names nobody", func(e *entity.Entity) { b.hit(p, e, 1); entities.Blame(e, nil); b.ents.Kill(e) }, 1, 0},

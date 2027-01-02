@@ -10,6 +10,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -203,6 +205,23 @@ func TestLightningOfEveryVersion(t *testing.T) {
 		a.wait(80)
 		if r.beings("lightning_bolt") != 0 {
 			t.Error("the lightning stays")
+		}
+	})
+}
+
+func TestPluginsHearWhyLightningStrikes(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
+		strikes := hear[event.LightningStrike](h, nil)
+		whys := map[entities.Thunder]plugapi.Bolt{
+			entities.BoltByCommand: plugapi.BoltCommand, entities.BoltByPlugin: plugapi.BoltCustom, entities.ByTrident: plugapi.BoltTrident,
+			entities.ByTrap: plugapi.BoltTrap, entities.ByWeather: plugapi.BoltWeather, entities.BoltBySpell: plugapi.BoltEnchantment,
+		}
+		for why, want := range whys {
+			*strikes = nil
+			r.do(func() { r.entities.Flash(r.main().level, geom.Vec3{Y: 100}, why, true, nil) })
+			if len(*strikes) != 1 || plugapi.Bolt((*strikes)[0].Cause) != want {
+				t.Errorf("%s is told as %v, want the cause %d", why, *strikes, want)
+			}
 		}
 	})
 }

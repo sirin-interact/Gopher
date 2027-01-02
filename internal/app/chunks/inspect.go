@@ -79,6 +79,8 @@ func (s *Service) Describe(w io.Writer) error {
 			fmt.Fprintf(&b, "  %d %d %s", c.pos.X, c.pos.Z, stateNames[c.state])
 			if c.active {
 				b.WriteString(", ticks")
+			} else if c.works {
+				b.WriteString(", its blocks tick")
 			}
 			fmt.Fprintf(&b, ", wanted by %d", c.loads)
 			if col := c.column; c.state == loaded && col != nil {

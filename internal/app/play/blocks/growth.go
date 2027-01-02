@@ -18,6 +18,7 @@ func (l *level) grow(p pos, s, to state) bool { return l.turn(p, s, to, Grows, p
 
 // fertilized applies the changes bone meal makes, when the listener lets it.
 func (l *level) fertilized(p pos, s state, by Player, changes ...Change) bool {
+	changes = slices.DeleteFunc(slices.Clone(changes), func(c Change) bool { return !l.inside(c.Pos) })
 	if !l.fertilizes(p, s, by, &changes) {
 		return false
 	}
@@ -26,6 +27,11 @@ func (l *level) fertilized(p pos, s state, by Player, changes ...Change) bool {
 	}
 	return true
 }
+
+const endsAsked = 775 // first protocol in which plants without room at an end of the world take no bone meal
+
+// reachable reports whether bone meal works on what grows into a place. Beyond the world it did up to 1.21.11, though nothing came of it.
+func (l *level) reachable(at pos) bool { return l.inside(at) || l.b.data.Version.Protocol < endsAsked }
 
 // fertilizes asks the listener about bone meal and takes it away.
 func (l *level) fertilizes(p pos, s state, by Player, changes *[]Change) bool {
@@ -70,7 +76,12 @@ func (l *level) fertility(p pos, s state) float32 {
 	return float32(points) / 4
 }
 
-func (l *level) thrives(p pos, s state) bool { return l.oneIn(int(25/l.fertility(p, s)) + 1) }
+func (l *level) thrives(p pos, s state) bool {
+	if j := l.surveyed(p, s, checkCrop); j != nil {
+		return l.oneIn(int(j.value))
+	}
+	return l.oneIn(int(25/l.fertility(p, s)) + 1)
+}
 
 func randomCrop(l *level, p pos, s state) {
 	if l.rawLight(p) >= plantLight && l.thrives(p, s) {
@@ -319,7 +330,7 @@ func feedBamboo(l *level, p pos, s state, by Player) bool {
 	for range 1 + l.b.rand.IntN(2) {
 		top := block.Far(p, geom.Up, above)
 		tip := l.after(changes, top)
-		if height >= l.settings.Bamboo || l.b.table.Get(tip, block.Stage) == doneGrowing || !l.air(block.Next(top, geom.Up)) {
+		if height >= l.settings.Bamboo || l.b.table.Get(tip, block.Stage) == doneGrowing || !l.air(block.Next(top, geom.Up)) || !l.inside(block.Next(top, geom.Up)) {
 			break
 		}
 		changes = l.tallerBamboo(changes, top, tip, height)
@@ -341,7 +352,7 @@ func (l *level) firstBamboo(s state) state {
 
 func feedBambooSapling(l *level, p pos, s state, by Player) bool {
 	up := block.Next(p, geom.Up)
-	return l.air(up) && l.fertilized(p, s, by, Change{up, l.firstBamboo(s)})
+	return l.air(up) && l.reachable(up) && l.fertilized(p, s, by, Change{up, l.firstBamboo(s)})
 }
 
 // opens reports whether a vine finds room to grow into.
@@ -384,7 +395,7 @@ func feedVine(l *level, p pos, s state, by Player) bool {
 		if l.sameVine(there, s) {
 			continue
 		}
-		if !l.opens(at, s) || !l.inside(at) {
+		if !l.opens(at, s) || !l.reachable(at) {
 			return false
 		}
 		tip := block.Far(p, k.grows, steps-1)
@@ -502,7 +513,11 @@ func (l *level) flowerNear(p pos) bool {
 }
 
 func (l *level) treesOf(sapling state) trees {
-	return saplings[key.Key(strings.TrimPrefix(string(l.b.data.Blocks[l.b.table.Block(sapling)].Key), "minecraft:"))]
+	return saplings[key.Key(l.nameOf(sapling))]
+}
+
+func (l *level) nameOf(s state) string {
+	return strings.TrimPrefix(string(l.b.data.Blocks[l.b.table.Block(s)].Key), "minecraft:")
 }
 
 // squares are the four saplings around p that a large tree can take, in up to four ways.
@@ -536,7 +551,12 @@ func feedSapling(l *level, p pos, s state, by Player) bool {
 	if kinds := l.treesOf(s); l.b.data.Version.Protocol >= lonelyRefuse && len(kinds.alone) == 0 && len(kinds.square) > 0 && len(l.squares(p, s)) == 0 {
 		return false
 	}
-	return !l.chance(0.45) || l.growSapling(p, s, by) != refused
+	return l.roomForTree(p, s) && (!l.chance(0.45) || l.growSapling(p, s, by) != refused)
+}
+
+// roomForTree reports whether a tree or large mushroom that grows at p can end below the top of the world.
+func (l *level) roomForTree(p pos, s state) bool {
+	return l.reachable(block.Far(p, geom.Up, treeRoom[l.nameOf(s)]))
 }
 
 const lonelyRefuse = 777 // first protocol in which saplings that grow in squares only take no bone meal without their square
@@ -566,7 +586,16 @@ func randomMushroom(l *level, p pos, s state) {
 
 func feedMushroom(l *level, p pos, s state, by Player) bool {
 	f := l.kind(s).feature
+	if !l.roomForTree(p, s) || !l.onNylium(p, s) {
+		return false
+	}
 	return f == "" || !l.chance(0.4) || l.growTree(p, []pos{p}, s, []key.Key{f}, by) != refused
+}
+
+// onNylium reports whether a fungus stands on the nylium of its forest. Mushrooms do not care.
+func (l *level) onNylium(p pos, s state) bool {
+	forest, fungus := strings.CutSuffix(l.nameOf(s), "_fungus")
+	return !fungus || l.nameOf(l.get(block.Next(p, geom.Down))) == forest+"_nylium"
 }
 
 // growTree replaces one or four saplings by one of the given features. The first place is the corner of the trunk, and fed the sapling that
@@ -688,17 +717,35 @@ func randomNylium(l *level, p pos, s state) {
 
 const waterReach = 4
 
-func (l *level) watered(p pos) bool {
+func (l *level) waterFor(p pos) (pos, bool) {
 	for y := int32(0); y <= 1; y++ {
 		for x := int32(-waterReach); x <= waterReach; x++ {
 			for z := int32(-waterReach); z <= waterReach; z++ {
-				if l.b.table.Liquid(l.get(block.Add(p, x, y, z))) == block.Water {
-					return true
+				if at := block.Add(p, x, y, z); l.b.table.Liquid(l.get(at)) == block.Water {
+					return at, true
 				}
 			}
 		}
 	}
-	return false
+	return pos{}, false
+}
+
+func (l *level) irrigated(p pos) bool {
+	if i := l.planned.find(p); i >= 0 {
+		j := &l.b.survey.jobs[i]
+		if j.kind == checkWater {
+			// Moistening the preceding plot changes the column. A single
+			// surviving water block still proves this one is in reach.
+			if j.value != 0 && l.b.table.Liquid(l.get(j.water)) == block.Water {
+				return true
+			}
+			if j.value == 0 && l.valid(j) {
+				return false
+			}
+		}
+	}
+	_, ok := l.waterFor(p)
+	return ok
 }
 
 func randomFarmland(l *level, p pos, s state) {
@@ -709,7 +756,7 @@ func randomFarmland(l *level, p pos, s state) {
 	}
 	switch {
 	case every <= 0 || every > 1 && !l.oneIn(int(every)):
-	case l.watered(p) || l.rainsOn(block.Next(p, geom.Up)):
+	case l.irrigated(p) || l.rainsOn(block.Next(p, geom.Up)):
 		if wet < 7 {
 			l.turn(p, s, t.With(s, block.Moisture, 7), Dries, p)
 		}
@@ -767,7 +814,7 @@ func landedFarmland(l *level, p pos, s state, e being, fallen float64) {
 		return
 	}
 	to := l.kind(s).into
-	if l.b.env.Listener.Touching(e, l.place(p, s), to) && l.get(p) == s {
+	if l.b.env.Listener.Triggering(e, l.place(p, s)) && l.get(p) == s && l.mayBecome(p, s, to, e) {
 		if l.set(p, to, notify) {
 			l.noiseAt(noise.BlockChange, p, e, to)
 		}
@@ -811,7 +858,7 @@ func dugIce(l *level, p pos, s state, broken *Broken, by Player) {
 	if l.hot(p) || by != nil && by.Creative() || l.b.gentle(broken.Tool, "minecraft:prevents_ice_melting") {
 		return
 	}
-	if under := l.get(block.Next(p, geom.Down)); l.b.table.Any(under, registry.Solid|registry.Liquid) {
+	if under := l.get(block.Next(p, geom.Down)); l.b.table.In(under, l.b.tags.HoldsMelt) || l.b.table.Any(under, registry.Liquid) {
 		l.set(p, l.b.known.water, notify)
 	}
 }
@@ -908,9 +955,14 @@ func shapeCoral(l *level, p pos, s state, _ face, _ state) state {
 }
 
 func tickCoral(l *level, p pos, s state) {
-	if !l.wetCoral(p, s) {
-		l.turn(p, s, l.b.table.Copy(s, l.kind(s).into), Fades, p)
+	if j := l.surveyed(p, s, checkCoral); j != nil {
+		if j.value == 0 {
+			return
+		}
+	} else if l.wetCoral(p, s) {
+		return
 	}
+	l.turn(p, s, l.b.table.Copy(s, l.kind(s).into), Fades, p)
 }
 
 // --- vines ----------------------------------------------------------------------------------------------------------

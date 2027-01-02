@@ -57,6 +57,7 @@ type Mob struct {
 	dry      bool           // it was out of the water in the last tick
 	dives    float32        // how loud its last move is if it has ended in water
 	clings   bool           // to a wall
+	grasped  int32          // age at which it began to use what it holds
 	seated   int32          // age until which it stays down because somebody wants that
 	deeds    []deed
 	work     func(*tick.Tick) // carries out the deeds
@@ -105,11 +106,12 @@ func (t *thought) settleDown() {
 	dx, dz := b.Pos.X-t.e.Body.Pos.X, b.Pos.Z-t.e.Body.Pos.Z
 	m.mind.went += math.Sqrt(dx*dx + dz*dz)
 	stands := b.OnGround && m.ground.Supported && m.fluids.Water <= 0 || t.sleeps && (t.atHome() || m.kind.roams >= flies) && b.Vel.Y == 0
-	m.rest.now = stands && !m.rest.hurts && b.Pos == t.e.Body.Pos && b.Vel.X == 0 && b.Vel.Z == 0 && m.fluids.Lava <= 0 && !m.clings && m.grip == (geom.Vec3{})
+	m.rest.now = stands && !m.rest.hurts && !m.ground.Sprung && b.Pos == t.e.Body.Pos && b.Vel.X == 0 && b.Vel.Z == 0 && m.fluids.Lava <= 0 && !m.clings && m.grip == (geom.Vec3{})
 	if m.rest.now {
 		m.rest.speed = b.Vel
 		m.rest.base, _ = t.w.room.Blocks.Get(m.ground.Support)
 		m.rest.here, _ = t.w.room.Blocks.Get(blockAt(b.Pos))
+		m.rest.now = !t.w.treads(b) && !t.w.space.Drives(m.ground.Support)
 	}
 }
 
@@ -143,7 +145,7 @@ type thought struct {
 	m     *Mob
 	b     *entity.Body // what becomes of it
 	mount *entity.Body // of the mob that it steers, nil for none
-	under *species     // of that mob
+	under *Mob         // that mob
 	dst   []tick.Intent
 	gait  gait
 	near  *Player // the closest one, nil for nobody
@@ -209,7 +211,10 @@ func (m *Mob) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent 
 		m.Calm = e.Body.Vel
 	}
 	if m.kind == nil && m.pause == 0 && !m.Dead() && len(e.Riders) == 0 && m.attacker == 0 { // or the blame would never end
-		return dst
+		t := &w.now
+		*t = thought{w: w, e: e, m: m, b: &e.Body, dst: dst}
+		t.helpsItself()
+		return t.done()
 	}
 	// Even a dozing mob can have a move to settle without breathing or trying to jump.
 	m.inhaled, m.hopped = m.Air, false
@@ -220,10 +225,22 @@ func (m *Mob) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent 
 		t.dst = append(t.dst, moved(e))
 		t.live()
 	}
-	if len(m.deeds) > 0 {
-		t.dst = append(t.dst, tick.Intent{Kind: tick.Custom, Do: m.work})
+	return t.done()
+}
+
+// done returns what comes of a tick.
+func (t *thought) done() []tick.Intent {
+	if len(t.m.deeds) > 0 {
+		t.dst = append(t.dst, tick.Intent{Kind: tick.Custom, Do: t.m.work})
 	}
 	return t.dst
+}
+
+// helpsItself lets a being that thinks elsewhere, as withers do, pick things up like all others.
+func (t *thought) helpsItself() {
+	if !t.m.Dead() && !t.w.s.Types.Info(t.e.Type).Is("EnderDragon") {
+		t.takesGear()
+	}
 }
 
 func (t *thought) live() {
@@ -239,10 +256,16 @@ func (t *thought) live() {
 		}
 	}
 	if m.kind == nil {
+		t.helpsItself()
 		return
 	}
-	if m.charms.due(b.Pos) && !m.Dead() {
-		t.plan(deed{do: enchants})
+	swaps := !m.Dead() && t.refills()
+	if (swaps || m.charms.due(b.Pos)) && !m.Dead() {
+		stood := float32(0)
+		if b.OnGround {
+			stood = 1
+		}
+		t.plan(deed{do: enchants, at: b.Pos, n: stood})
 	}
 	if m.Growth == -1 && !w.s.locked(e) && !m.stunted() {
 		t.plan(deed{do: growsUp})
@@ -278,7 +301,7 @@ func (t *thought) live() {
 	if m.stale() {
 		t.plan(deed{do: tellsTraits})
 	}
-	if m.kind.ever != nil && !m.Dead() && !t.sleeps {
+	if m.kind.ever != nil && (!m.Dead() || m.kind.undying) && !t.sleeps {
 		m.kind.ever(t)
 	}
 	switch {
@@ -296,7 +319,11 @@ func (t *thought) live() {
 		t.think()
 	}
 	m.mind.brain.passes()
+	if !m.Dead() {
+		t.takesGear() // after all else that may fill a hand
+	}
 	if e.Vehicle != 0 {
+		t.facesAhead()
 		t.bids()
 		t.douses(m.fluids.Water > 0)
 		if !t.sleeps && !m.Dead() && !m.apart() && !m.kind.ghosts {
@@ -401,8 +428,8 @@ func (t *thought) land(f *felt) {
 	if !b.OnGround {
 		return
 	}
-	if m.Fallen > 0 {
-		m.charms.again()
+	if m.Fallen > 0 && m.charms.walks() {
+		t.plan(deed{do: enchantsLanding})
 	}
 	if m.cushion != nil {
 		m.Fallen, m.cushion = min(m.Fallen, max(m.cushion.height-b.Pos.Y, 0)), nil
@@ -586,8 +613,6 @@ func (t *thought) speak() {
 		}
 	}
 }
-
-func enchants(s *Entities, e *entity.Entity, m *Mob, _ *deed) { s.enchant(s.roomOf(e), e, &m.Living) }
 
 func speaks(s *Entities, e *entity.Entity, _ *Mob, _ *deed) { s.call(e, "ambient") }
 

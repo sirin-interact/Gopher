@@ -85,9 +85,9 @@ func gathersOne(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	}
 }
 
-// grab takes up to count items off the ground where mobs may do that.
+// grab takes up to count items off the ground where mobs may do that, for a being that does so of its own will.
 func (s *Entities) grab(e *entity.Entity, m *Mob, o *entity.Entity, it *Item, count int32) item.Stack {
-	if !s.rule(s.Level(e), "minecraft:mob_griefing") {
+	if m.Still || !s.rule(s.Level(e), "minecraft:mob_griefing") {
 		return item.Stack{}
 	}
 	return s.snatch(e, m, o, it, count)
@@ -97,7 +97,7 @@ func (s *Entities) grab(e *entity.Entity, m *Mob, o *entity.Entity, it *Item, co
 // away as soon as they are off the ground.
 func (s *Entities) snatch(e *entity.Entity, m *Mob, o *entity.Entity, it *Item, count int32) item.Stack {
 	r, st := s.roomOf(e), it.Stack
-	if !it.forMobs(o) || m.Still {
+	if !it.forMobs(o) {
 		return item.Stack{}
 	}
 	count = min(count, st.Count)

@@ -50,7 +50,7 @@ func (s *Entities) clutches(b world.Blocks, l *Living, at geom.Vec3, wet bool) {
 // climbable returns what is known of a block that somebody with the feet in it can climb, or nil.
 func (s *Entities) climbable(b world.Blocks, p geom.BlockPos) *touch {
 	state, _ := b.Get(p)
-	if t := &s.touches[s.data.States[state].Block]; t.kind == hold || s.goesOn(b, p, state) {
+	if t := &s.touches[s.data.States[state].Block]; t.climbs || s.goesOn(b, p, state) {
 		return t
 	}
 	return nil
@@ -69,7 +69,7 @@ func (s *Entities) fallsFrom(e *entity.Entity, l *Living) string {
 		return ""
 	}
 	state, _ := s.roomOf(e).Blocks.Get(l.clung.at) // it may be another block by now
-	if t := &s.touches[s.data.States[state].Block]; t.lid && t.kind != hold {
+	if t := &s.touches[s.data.States[state].Block]; t.lid && !t.climbs {
 		return "ladder"
 	}
 	name := strings.TrimSuffix(strings.TrimPrefix(string(s.data.BlockOf(state).Key), "minecraft:"), "_plant")
@@ -85,7 +85,7 @@ func (s *Entities) fallsFrom(e *entity.Entity, l *Living) string {
 // depth is how far a hit tells of a fall, below 0 for all that has nothing to do with one. The void is deeper than any fall.
 func (s *Entities) depth(p *Pain) float64 {
 	switch {
-	case p.Type == s.Damage(belowWorld).Type:
+	case s.hurtOf(p.Type).deepest:
 		return math.Inf(1)
 	case s.hurtOf(p.Type).fall:
 		return float64(p.Fallen)
@@ -110,6 +110,18 @@ func (s *Entities) causeOf(src *Source) *entity.Entity {
 	return nil
 }
 
+// foe returns whom a message names when nobody gave the last blow: who hurt e last, or the owner of that wolf, or nil.
+func (s *Entities) foe(e *entity.Entity, l *Living) *entity.Entity {
+	by := s.AttackerOf(e)
+	if b := LivingOf(by); b == nil || b.Dead() && by != e {
+		by = s.culprit(e, l)
+	}
+	if who, ok := Backer(by); ok {
+		return cmp.Or(s.inGame(who), by)
+	}
+	return by
+}
+
 func (s *Entities) deathMessage(e *entity.Entity, l *Living, src Source) text.Text {
 	src = s.lastBlow(e, l, src)
 	h, victim := s.hurtOf(src.Type), s.Titled(e)
@@ -127,7 +139,7 @@ func (s *Entities) deathMessage(e *entity.Entity, l *Living, src Source) text.Te
 		by = src.Direct
 	}
 	if by == nil {
-		if by = s.culprit(e, l); by != nil {
+		if by = s.foe(e, l); by != nil {
 			return translate(name+".player", victim, s.Titled(by))
 		}
 		return translate(name, victim)

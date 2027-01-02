@@ -234,6 +234,48 @@ func TestStuckArrows(t *testing.T) {
 	}
 }
 
+// Measured: a stuck arrow that somebody moves waits for a tick and falls, if nothing is beside its new place.
+func TestMovedArrowsComeLoose(t *testing.T) {
+	for _, kind := range []string{"arrow", "trident"} {
+		b := newMeadow(t, nil)
+		e := b.Shoot(b.level, Shot{Kind: b.Types.ID(key.MC(kind)), At: geom.Vec3{X: 0.5, Y: 66, Z: 0.5}, Way: geom.Vec3{Y: -1}, Force: 1})
+		x := e.Logic.(*Projectile)
+		b.until("it is stuck", 20, func() bool { return x.stuck })
+		b.pass(2)
+		floor := e.Body.Pos.Y
+		b.Move(e, Place{Level: b.level, Pos: plus(e.Body.Pos, geom.Vec3{X: 2})})
+		b.pass(20)
+		equal(t, "aside it stays", x.stuck && e.Body.Pos.Y == floor, true)
+		b.Move(e, Place{Level: b.level, Pos: plus(e.Body.Pos, geom.Vec3{Y: 3})})
+		for i, want := range []float64{3, 3, 2.95, 2.8505, 2.702} {
+			b.pass(1)
+			near(t, fmt.Sprint("height after ", i+1), math.Round((e.Body.Pos.Y-floor)*1e4)/1e4, want)
+		}
+		b.until("it is down", 40, func() bool { return x.stuck })
+		near(t, "where it was", e.Body.Pos.Y, floor)
+		b.pass(2)
+		b.blocks.Put(2, 63, 0, "air")
+		b.pass(2)
+		equal(t, "without the block it waits for a tick, too", !x.stuck && e.Body.Pos.Y == floor, true)
+		b.pass(1)
+		equal(t, "and falls", e.Body.Pos.Y < floor, true)
+		b.blocks.Put(2, 63, 0, "stone")
+		b.until("it sticks again", 5, func() bool { return x.stuck })
+		lid := geom.AABB{Min: geom.Vec3{X: 2, Y: 64, Z: 0}, Max: geom.Vec3{X: 3, Y: 64.5, Z: 1}}
+		r := b.roomOf(e)
+		r.ents.Lids = []geom.AABB{lid}
+		b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 2.5, Y: 64.52, Z: 0.5}})
+		b.pass(20)
+		equal(t, "on a lid", x.stuck && e.Body.Pos.Y == 64.52, true)
+		b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 2.5, Y: 65, Z: 0.5}})
+		b.pass(20)
+		equal(t, "falls into a lid", x.stuck && e.Body.Pos.Y > floor && e.Body.Pos.Y < 64.5, true)
+		r.ents.Lids = nil
+		b.pass(20)
+		near(t, "when the box is shut", e.Body.Pos.Y, floor)
+	}
+}
+
 func TestThrownThings(t *testing.T) {
 	b := newMeadow(t, nil)
 	p, _ := b.join("Anna", 0.5, 64, 0.5)
@@ -263,6 +305,24 @@ func TestThrownThings(t *testing.T) {
 	}
 }
 
+func TestArrowsThatPistonsPushComeLooseAtOnce(t *testing.T) {
+	b := newMeadow(t, nil)
+	e := b.Shoot(b.level, Shot{Kind: b.known.arrow, At: geom.Vec3{X: 0.5, Y: 66, Z: 0.5}, Way: geom.Vec3{Y: -1}, Force: 1})
+	x := e.Logic.(*Projectile)
+	b.until("it is stuck", 20, func() bool { return x.stuck })
+	sp := b.shapes.Space(b.level.Blocks)
+	sp.Beings = b.rooms[0].ents
+	x.Budged(e, sp)
+	equal(t, "on the floor it stays", x.stuck, true)
+	e.Body.Pos.Y += 0.51
+	e.Next.Pos = e.Body.Pos
+	x.Budged(e, sp)
+	equal(t, "pushed up it is loose", x.stuck, false)
+	up := e.Body.Pos.Y
+	b.pass(2)
+	equal(t, "and falls without waiting", e.Body.Pos.Y < up, true)
+}
+
 func TestBurningArrows(t *testing.T) {
 	b := newMeadow(t, nil)
 	_, m := b.put("cow", 3.5, 64, 0.5)
@@ -286,7 +346,7 @@ func TestBurningArrows(t *testing.T) {
 	}
 	b.Shoot(b.level, Shot{Kind: b.known.arrow, At: geom.Vec3{X: 0.5, Y: 64.8, Z: -9.5}, Way: geom.Vec3{X: 1}, Force: 2, Pierce: 1})
 	b.pass(10)
-	equal(t, "goes through one and stops at the next", [3]bool{pierced[0].Health < 10, pierced[1].Health < 10, pierced[2].Health < 10}, [3]bool{true, true, false})
+	equal(t, "goes through one and hurts the next", [3]bool{pierced[0].Health < 10, pierced[1].Health < 10, pierced[2].Health < 10}, [3]bool{true, true, false})
 }
 
 // deaf is a listener that forbids what the tests here ask about.
@@ -367,6 +427,37 @@ func TestWhoIsToBlameForShots(t *testing.T) {
 			equal(t, "the "+x.shot, [3]any{health - m.Health, hit.Cause, hit.Direct}, [3]any{x.hurts, cause, direct})
 		}
 	})
+}
+
+// kidnapper takes who strikes away, and remembers who was healed.
+type kidnapper struct {
+	Quiet
+	strikes func(*Hit)
+	healed  int
+}
+
+func (a *kidnapper) Hurting(_ *entity.Entity, h *Hit) bool { a.strikes(h); return true }
+
+func (a *kidnapper) Healing(*entity.Entity, *float32, Heal) bool { a.healed++; return true }
+
+// TestSkullsHealOnlyWhoIsThere: a plugin that hears of the blow may have taken away who shot.
+func TestSkullsHealOnlyWhoIsThere(t *testing.T) {
+	for _, goes := range []bool{false, true} {
+		a := &kidnapper{}
+		b := newPackLab(t, "26.4.1", &testSky{})
+		b.env.Listener = a
+		a.strikes = func(h *Hit) {
+			if goes {
+				b.exit(h.By, entity.Discarded)
+			}
+		}
+		shooter, m := b.put("zombie", 0.5, 64, 9.5)
+		cow, prey := b.put("cow", 0.5, 64, 0.5)
+		m.Still, prey.Still, m.Health, prey.Health = true, true, 5, 1
+		b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:wither_skull"), By: shooter, At: geom.Vec3{X: 0.5, Y: 65, Z: 3}, Way: geom.Vec3{Z: -1}, Force: 1.4})
+		b.until("the skull kills", 20, func() bool { return LivingOf(cow).Dead() })
+		equal(t, fmt.Sprintf("healed when who shot goes: %t", goes), a.healed, map[bool]int{false: 1, true: 0}[goes])
+	}
 }
 
 // TestShotsBounce shoots at a cow that takes no harm, which sends the shots back with a tenth of their speed.
@@ -602,4 +693,99 @@ func TestTridentsOfPluginsHurt(t *testing.T) {
 	if _, ok := TridentDamage(cow); ok {
 		t.Error("a cow has one")
 	}
+}
+
+// TestArrowsHitWhoeverIsInFront compares with Paper in all versions. Only arrows look for somebody right in front of them first. What else flies misses
+// those whose margin has just grown over it.
+func TestArrowsHitWhoeverIsInFront(t *testing.T) {
+	onEveryMeadow(t, func(t *testing.T, b *lab) {
+		shoots := func(name string, pierce int8) *entity.Entity {
+			e := b.Shoot(b.level, Shot{Kind: b.Types.ID(key.MC(name)), At: geom.Vec3{X: 0.5, Y: 64.4, Z: 0.5}, Way: geom.Vec3{X: 1}, Force: 1.5, Damage: 0.5, Pierce: pierce})
+			e.Set(b.known.noGravity, true)
+			return e
+		}
+		stands := func(x, z float64) (*entity.Entity, *Mob) {
+			e, m := b.put("pig", 0.5+x, 64, 0.5+z)
+			m.Still = true
+			return e, m
+		}
+		for _, name := range []string{"arrow", "spectral_arrow", "trident", "snowball"} {
+			if b.Types.ID(key.MC(name)) == registry.None {
+				continue
+			}
+			missed := 0
+			for i := range 100 {
+				log := &targets{}
+				b.env.Listener = log
+				pig, _ := stands(2.5+float64(i)*0.05, 0)
+				e := shoots(name, 0)
+				b.pass(10)
+				if len(log.hit) == 0 {
+					missed++
+				}
+				b.exit(pig, entity.Discarded)
+				if alive(e) {
+					b.exit(e, entity.Discarded)
+				}
+			}
+			if arrow := strings.HasSuffix(name, "arrow"); arrow != (missed == 0) {
+				t.Errorf("%s misses %d of 100 pigs in front of it", name, missed)
+			}
+		}
+		for _, c := range []struct {
+			what         string
+			near, direct float64 // the first one stands aside
+			pierce       int8
+			hit          []int
+		}{
+			{"somebody aside", 13, 15, 0, []int{0}}, {"somebody behind him in front of it", 13, 13.05, 0, []int{1}}, {"both", 13, 13.05, 1, []int{1, 0}},
+		} {
+			log := &targets{}
+			b.env.Listener = log
+			near, _ := stands(c.near, 0.55)
+			direct, _ := stands(c.direct, -0.4)
+			e := shoots("arrow", c.pierce)
+			b.pass(12)
+			var hit []int
+			for _, o := range log.hit {
+				hit = append(hit, slices.Index([]*entity.Entity{near, direct}, o))
+			}
+			equal(t, c.what, fmt.Sprint(hit), fmt.Sprint(c.hit))
+			for _, e := range []*entity.Entity{near, direct, e} {
+				if alive(e) {
+					b.exit(e, entity.Discarded)
+				}
+			}
+		}
+
+		var pigs []*Mob
+		for i := range 4 {
+			_, m := stands(3+2*float64(i), 0)
+			pigs = append(pigs, m)
+		}
+		log := &targets{}
+		b.env.Listener = log
+		e := shoots("arrow", 1)
+		b.pass(3)
+		equal(t, "flies on after the second one", alive(e), true)
+		b.pass(10)
+		equal(t, "is gone at the third one", alive(e), false)
+		equal(t, "times that plugins hear of a hit", len(log.hit), 3)
+		for i, m := range pigs {
+			equal(t, fmt.Sprintf("pig %d is hurt", i+1), m.Health < 10, i < 2)
+		}
+	})
+}
+
+// targets are those that projectiles hit.
+type targets struct {
+	Quiet
+	hit []*entity.Entity
+}
+
+func (x *targets) Striking(_ *entity.Entity, h *Impact) bool {
+	if h.Entity != nil {
+		x.hit = append(x.hit, h.Entity)
+	}
+	return true
 }

@@ -111,8 +111,18 @@ func (s *Server) watch(ctx context.Context) {
 		case <-tick.C:
 		}
 		s.mu.Lock()
-		if len(s.clients) > 0 {
+		switch {
+		case len(s.clients) == 0:
+		case !closed(s.ready()):
+			if at := time.Now(); s.Version.Protocol >= protocol26_2 && s.Heartbeat > 0 && at.Sub(beat) >= time.Duration(s.Heartbeat)*time.Second {
+				beat = at
+				s.tell([]notice{told("server/status", state{Version: s.Version})})
+			}
+		default:
 			if now, err := s.look(ctx); err == nil {
+				if s.last == nil { // they were there before the server
+					s.last = now
+				}
 				notices := now.since(s.last)
 				at := time.Now()
 				if now.visits != s.last.visits && at.Sub(active) >= activityEvery {
@@ -129,6 +139,28 @@ func (s *Server) watch(ctx context.Context) {
 	}
 }
 
+// Upgrading tells clients since 26.3 that the folders of a world change. The function that it returns tells how that ended.
+func (s *Server) Upgrading() (end func(error)) {
+	s.announce("world/upgrade_started")
+	s.announce("world/upgrade_progress", 0.0)
+	return func(err error) {
+		if err != nil {
+			s.announce("world/upgrade_failed", "The world upgrade failed during file fixing")
+			return
+		}
+		s.announce("world/upgrade_finished")
+	}
+}
+
+func (s *Server) announce(name string, params ...any) {
+	if s.Version.Protocol < protocol26_3 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.tell([]notice{told(name, params...)})
+}
+
 // tell needs the lock. A client that does not read for a long time loses its connection.
 func (s *Server) tell(notices []notice) {
 	for _, n := range notices {
@@ -143,17 +175,31 @@ func (s *Server) tell(notices []notice) {
 	}
 }
 
-// farewell is the last thing that clients hear.
-func (s *Server) farewell() {
+// farewell is the last thing that clients hear. stops is false when only the connections end, for there is no last save then.
+func (s *Server) farewell(stops bool) {
+	s.say("server/stopping")
+	if stops && s.Final != nil {
+		if s.say("server/saving"); s.Final() {
+			s.say("server/saved")
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	message := encode(told("server/stopping"))
+	for c := range s.clients {
+		c.cancel()
+	}
+}
+
+// say tells all clients something and returns once they have it. One that does not read keeps nobody waiting for long.
+func (s *Server) say(name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	message := encode(told(name))
 	var all sync.WaitGroup
 	for c := range s.clients {
 		all.Go(func() {
 			_ = c.conn.SetWriteDeadline(time.Now().Add(endTimeout))
 			_ = c.send(frameText, message, endTimeout)
-			c.cancel()
 		})
 	}
 	all.Wait()

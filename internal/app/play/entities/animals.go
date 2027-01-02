@@ -142,7 +142,7 @@ func givesBirth(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 		return
 	}
 	x, ok := o.Logic.(*Mob)
-	if !ok || x.Dead() || !m.ready() || !x.ready() {
+	if !ok || x.Dead() || m.Growth != 0 || !x.ready() {
 		return
 	}
 	var child *entity.Entity
@@ -360,6 +360,9 @@ func (s *Entities) clipped(e *entity.Entity, by *Shears, name key.Key) {
 	}
 }
 
+// woolDyes are what colours sheep since 26.4.
+const woolDyes key.Key = "minecraft:sheep_wool_dyes"
+
 // dyeWool gives a sheep another color. costs is nil when no player pays for it.
 func (s *Entities) dyeWool(e *entity.Entity, costs *price, color uint8) bool {
 	m, ok := e.Logic.(*Mob)
@@ -479,6 +482,10 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 		return true
 	}
 	if !ok {
+		slot := p.slot(t.Off)
+		if st := p.Inventory.Get(slot); LivingOf(e) != nil && !isPlayer(e) && s.isItem(st, "minecraft:name_tag") {
+			return !LivingOf(e).Dead() && s.christen(e, &price{p, slot, st})
+		}
 		return s.board(p, e, t)
 	}
 	if m.Dead() {
@@ -510,7 +517,7 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 		}
 		s.blunt(p, slot, st, 1)
 		return true
-	case s.data.Items[st.Item].Dye != registry.None:
+	case s.data.Items[st.Item].Dye != registry.None && (!s.data.Knows(itemTypes, woolDyes) || s.data.Tagged(itemTypes, woolDyes, st.Item)):
 		if s.dyeWool(e, costs, uint8(s.data.Items[st.Item].Dye)) {
 			return true
 		}
@@ -528,12 +535,16 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 		return s.milk(p, e, slot, s.one("minecraft:mushroom_stew"), "minecraft:entity.mooshroom.milk")
 	case s.data.Tagged(itemTypes, "minecraft:creeper_igniters", st.Item):
 		if x, ok := m.Nature.(*Creeper); ok {
-			if r := s.roomOf(e); !s.env.Listener.Kindling(e) || !s.still(r, e, m) || p.gone() || p.Inventory.Get(slot) != st {
+			r := s.roomOf(e)
+			lights := s.env.Listener.Kindling(e)
+			if !s.still(r, e, m) || p.gone() || p.Inventory.Get(slot) != st {
 				return false
 			}
-			x.Lit = true
-			x.show(s, e)
-			s.play(e, "minecraft:item.flintandsteel.use", 1, s.rand.Float32()*0.4+0.8, true)
+			if lights {
+				x.Lit = true
+				x.show(s, e)
+			}
+			s.playExcept(e, "minecraft:item.flintandsteel.use", 1, s.rand.Float32()*0.4+0.8, p.Entity) // whose client plays it by itself
 			if s.carries(st, "minecraft:max_damage") {
 				s.blunt(p, slot, st, 1)
 			} else {
@@ -553,7 +564,7 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 
 func (s *Entities) feed(e *entity.Entity, m *Mob, costs *price) bool {
 	switch {
-	case m.Growth == 0 && m.kind.breeds && s.court(e, costs):
+	case m.Growth == 0 && s.court(e, costs):
 	case m.Baby() && !s.locked(e) && costs.paid():
 		s.ages(e, m, -m.Growth/perSecond/mealShare)
 		if m.thriving == 0 {

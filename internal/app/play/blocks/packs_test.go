@@ -220,7 +220,7 @@ func TestStatesAreSavedWhole(t *testing.T) {
 		b := sceneOf(t, d, "minecraft:overworld").b
 		for s := range registry.State(len(d.States)) {
 			c := nbt.NewCompound().Put("state", b.table.Data.SaveState(s))
-			if back := b.readState(c, "state"); back != s {
+			if back := readState(b.table, c, "state"); back != s {
 				t.Fatalf("%s comes back as %s", d.AppendState(nil, s), d.AppendState(nil, back))
 			}
 		}
@@ -233,7 +233,7 @@ func TestNamesExist(t *testing.T) {
 		if d.Version.Name == "test" {
 			return
 		}
-		newer := map[string]key.Key{"IceCrack": "minecraft:brittle_ice", "GeyserErupts": "minecraft:potent_sulfur", "BucketEmptyCube": "minecraft:potent_sulfur"}
+		newer := map[string]key.Key{"IceCrack": "minecraft:brittle_ice", "GeyserErupts": "minecraft:potent_sulfur", "BucketEmptyCube": "minecraft:potent_sulfur", "MushroomBounces": "minecraft:shelf_mushroom"}
 		for field, name := range soundNames {
 			if with, ok := newer[field]; ok && d.ID("minecraft:block", with) == registry.None {
 				continue
@@ -249,7 +249,7 @@ func TestNamesExist(t *testing.T) {
 			for _, word := range groups.Field(i).Interface().(block.Set) {
 				empty = empty && word == 0
 			}
-			if empty {
+			if empty && groups.Type().Field(i).Name != "HoldsSpawn" { // which names fluids only
 				t.Errorf("no block belongs to %s", groups.Type().Field(i).Name)
 			}
 		}

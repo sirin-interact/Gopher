@@ -89,6 +89,14 @@ func (g *Game) personOf(e *entity.Entity) *person {
 	return nil
 }
 
+// runsAround returns how many chunks around a player run.
+func (g *Game) runsAround(p *entities.Player) int32 {
+	if x := g.personOf(p.Entity); x != nil {
+		return x.session.Runs()
+	}
+	return 0
+}
+
 // bodies owns the entities of players for the sessions.
 type bodies struct{ *Game }
 
@@ -209,6 +217,10 @@ func (g bodies) Move(e *entity.Entity, to session.Place) *tick.Level {
 
 func (g bodies) Free(e *entity.Entity) { g.entities.Free(e) }
 
+func (g bodies) Departs(e *entity.Entity) bool { return g.entities.Departs(e) }
+
+func (g bodies) Rouse(e *entity.Entity) { g.entities.WakeUp(g.personOf(e).body) }
+
 func (g bodies) Leave(e *entity.Entity) {
 	p := g.personOf(e)
 	g.blocks.StopDigging(p.hand)
@@ -250,7 +262,7 @@ func (g bodies) Walk(e *entity.Entity, to geom.Vec3, ground bool) bool {
 
 func (g *Game) stanceOf(p *person) entity.Stance {
 	boots := &p.body.Gear[entities.Feet]
-	return entity.Stance{Fallen: p.body.Fallen, Sinks: p.body.Body.Pose == g.crouching, Snow: boots.Count > 0 && boots.Item == g.softBoots}
+	return entity.Stance{Fallen: p.body.Fallen, Sinks: p.body.Body.Pose == g.crouching, Snow: g.entities.Treads(p.body.Entity) || boots.Count > 0 && boots.Item == g.softBoots}
 }
 
 func (g bodies) Step(l *tick.Level, e *entity.Entity, by geom.Vec3) session.Step {

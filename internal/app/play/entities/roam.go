@@ -71,13 +71,14 @@ func (t *thought) glide(to geom.Vec3, pace float64, reach int32) bool {
 		if k.wings == nil || b.Size.Width > bulky {
 			m.way = append(m.way, goal)
 			return true
-		} else if t.line(goal) {
+		} else if !k.wings.wary && t.line(goal) {
 			return true
 		}
 		m.way = m.way[:0]
 	}
 	who, f, limit := t.walker(), t.w.paths, t.sight()
 	who.Free, who.Slants, who.Dives, who.Surfaces = true, k.wings != nil, k.slack, k.airy
+	who.Brushes = k.wings != nil && k.wings.wary
 	if k.roams != flies {
 		who.Costs = &path.Wet
 	}
@@ -124,14 +125,15 @@ func (t *thought) openSpot(side, up int32, away *geom.Vec3) (best geom.Vec3, fou
 	if t.m.kind.roams == swims || t.m.kind.roams == wades {
 		wants = path.Water
 	}
+	fence := t.fence(side)
 	for range placeTries {
 		d := geom.BlockPos{X: m.dice.spread(side), Y: m.dice.spread(up), Z: m.dice.spread(side)}
 		if away != nil && float64(d.X)*(t.b.Pos.X-away.X)+float64(d.Z)*(t.b.Pos.Z-away.Z) < 0 {
 			d.X, d.Z = -d.X, -d.Z
 		}
-		p := geom.BlockPos{X: here.X + d.X, Y: here.Y + d.Y, Z: here.Z + d.Z}
+		p := fence.pulls(t, geom.BlockPos{X: here.X + d.X, Y: here.Y + d.Y, Z: here.Z + d.Z})
 		switch kind := f.Kind(p); {
-		case t.heldFrom(p), kind != wants && (wants != path.Open || kind != path.Walkable):
+		case t.heldFrom(p), fence.shuts(p, false), kind != wants && (wants != path.Open || kind != path.Walkable):
 			continue
 		case t.straight(middle(p)):
 			return middle(p), true

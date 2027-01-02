@@ -167,6 +167,7 @@ func (g doorways) Run(*tick.Tick) {
 			g.blocks.Inside(g.entities.Level(p.body.Entity), p.body.Entity)
 		}
 	}
+	g.blocks.EndTick()
 	list := g.leaving
 	g.leaving = nil
 	for _, leave := range list {
@@ -191,6 +192,8 @@ func (g *Game) otherSide(l *tick.Level, nether bool) *land {
 		to = theNether
 	case !nether && from != theEnd:
 		to = theEnd
+	case !nether:
+		return g.spawnLand()
 	}
 	for other := range g.all() {
 		if other.dim.Key == to && other.level != nil {
@@ -265,6 +268,7 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 		return
 	}
 	_, alongX, _, _ := g.blocks.PortalAt(at.Level, at.Pos)
+	entered := e.Body.Pos
 	var found *geom.BlockPos
 	g.within(g.limits.passage, func(done func(error)) {
 		g.seekPortal(way, func(at *geom.BlockPos, err error) { found = at; done(err) })
@@ -287,7 +291,7 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 			if alongX {
 				axis = block.AxisX
 			}
-			made, ok := g.blocks.MakePortal(way.To.Level, block.At(way.To.Pos), axis, way.Reach)
+			made, ok := g.blocks.MakePortal(way.To.Level, block.At(way.To.Pos), axis, way.Reach, e)
 			if !ok {
 				stay()
 				return
@@ -296,7 +300,10 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 				return // a plugin that has heard of the portal has sent it away
 			}
 		}
-		g.comeOut(e, at.Pos, way.To.Level, *found, x)
+		if isPlayer {
+			entered = e.Body.Pos // others have moved on while somebody looked for the other side
+		}
+		g.comeOut(e, at.Pos, entered, way.To.Level, *found, x)
 	})
 }
 
@@ -469,8 +476,27 @@ func (g *Game) withChunks(l *tick.Level, middle geom.ChunkPos, radius int32, don
 	}
 }
 
+// across finds the place on the other side of a portal for something that is this far from one of its edges: with the same share of the room
+// that its size leaves. It is at the share of others when it is too large for the first portal.
+func across(at, size, from, to, others float64) float64 {
+	share := others
+	if room := from - size; room > 0 {
+		share = min(max(at/room, 0), 1)
+	}
+	return share * (to - size)
+}
+
+// middling reports whether something comes out in the middle between both faces of a portal, however it went in.
+func middling(e *entity.Entity) bool {
+	switch e.Logic.(type) {
+	case *entities.Boat, *entities.Cart:
+		return true
+	}
+	return entities.LivingOf(e) != nil
+}
+
 // comeOut puts an entity into the portal on the other side, at the same place as in the one it has entered.
-func (g *Game) comeOut(e *entity.Entity, in geom.BlockPos, l *tick.Level, found geom.BlockPos, x *passage) {
+func (g *Game) comeOut(e *entity.Entity, in geom.BlockPos, entered geom.Vec3, l *tick.Level, found geom.BlockPos, x *passage) {
 	from := g.entities.Level(e)
 	corner, alongX, width, ok := g.blocks.PortalAt(l, found)
 	if !ok {
@@ -478,20 +504,21 @@ func (g *Game) comeOut(e *entity.Entity, in geom.BlockPos, l *tick.Level, found 
 		return
 	}
 	was, wasAlongX, wasWidth, _ := g.blocks.PortalAt(from, in)
-	across := e.Body.Pos.Z - float64(was.Z)
+	side, deep := entered.Z-float64(was.Z), entered.X-float64(was.X)
 	if wasAlongX {
-		across = e.Body.Pos.X - float64(was.X)
+		side, deep = deep, side
 	}
-	room := float64(e.Body.Size.Width) / 2
-	place := float64(width) / 2
-	if free, wide := float64(wasWidth)-2*room, float64(width)-2*room; free > 0 && wide > 0 {
-		place = room + min(max((across-room)/free, 0), 1)*wide
+	if wasWidth == 0 || middling(e) {
+		deep = 0.5
 	}
-	at, rot := geom.Vec3{X: float64(corner.X) + 0.5, Y: float64(corner.Y), Z: float64(corner.Z) + place}, e.Body.Rot
+	wide, high := float64(e.Body.Size.Width), float64(e.Body.Size.Height)
+	side = wide/2 + across(side-wide/2, wide, float64(wasWidth), float64(width), 0.5)
+	up := across(entered.Y-float64(was.Y), high, float64(g.blocks.PortalHeight(from, was)), float64(g.blocks.PortalHeight(l, corner)), 0)
+	at, rot := geom.Vec3{X: float64(corner.X) + deep, Y: float64(corner.Y) + up, Z: float64(corner.Z) + side}, e.Body.Rot
 	if alongX {
-		at.X, at.Z = float64(corner.X)+place, float64(corner.Z)+0.5
+		at.X, at.Z = float64(corner.X)+side, float64(corner.Z)+deep
 	}
-	if alongX != wasAlongX {
+	if alongX != wasAlongX && wasWidth > 0 {
 		rot.Yaw += 90
 	}
 	if g.portals.known == nil {
@@ -524,12 +551,21 @@ func (g *Game) forget(l *tick.Level, at geom.BlockPos) {
 	}
 }
 
+// turned is a speed after its entity has been turned by these angles.
+func turned(v geom.Vec3, yaw, pitch float32) geom.Vec3 {
+	sin, cos := math.Sincos(float64(pitch) * math.Pi / 180)
+	v.Y, v.Z = v.Y*cos-v.Z*sin, v.Z*cos+v.Y*sin
+	sin, cos = math.Sincos(float64(yaw) * math.Pi / 180)
+	v.X, v.Z = v.X*cos-v.Z*sin, v.Z*cos+v.X*sin
+	return v
+}
+
 // arrive lets an entity appear on the other side, with everybody who rides it. Everything but a player is a new entity there.
 func (g *Game) arrive(e *entity.Entity, to entities.Place, cause string, x *passage) {
-	id, party := e.ID, g.entities.Party(e)
+	id, party, was := e.ID, g.entities.Party(e), *e
 	delete(g.portals.by, id)
 	from, speed := e.Body, e.Body.Vel
-	was := g.entities.Level(e)
+	home := g.entities.Level(e)
 	now := g.entities.Teleport(e, to, cause)
 	if now == nil {
 		if x.rests = g.thisTick() + retryPortal; e.Removed == entity.Alive {
@@ -537,9 +573,12 @@ func (g *Game) arrive(e *entity.Entity, to entities.Place, cause string, x *pass
 		}
 		return
 	}
+	if g.personOf(now) == nil && to.Rot != from.Rot {
+		g.entities.SetVelocity(now, turned(now.Body.Vel, to.Rot.Yaw-from.Rot.Yaw, to.Rot.Pitch-from.Rot.Pitch))
+	}
 	if g.personOf(now) == nil && g.api != nil {
 		there := to
-		g.api.Exiting(now, event.Loc{W: int32(was.Index), X: from.Pos.X, Y: from.Pos.Y, Z: from.Pos.Z, Yaw: from.Rot.Yaw, Pitch: from.Rot.Pitch}, speed, &there)
+		g.api.Exiting(now, event.Loc{W: int32(home.Index), X: from.Pos.X, Y: from.Pos.Y, Z: from.Pos.Z, Yaw: from.Rot.Yaw, Pitch: from.Rot.Pitch}, speed, &there)
 		if there != to && now.Removed == entity.Alive {
 			now, to = g.entities.Move(now, there), there
 		}
@@ -548,14 +587,16 @@ func (g *Game) arrive(e *entity.Entity, to entities.Place, cause string, x *pass
 		}
 	}
 	g.arrived(now, to.Level, x)
-	there := map[entity.ID]*entity.Entity{id: now}
+	there, before := map[entity.ID]*entity.Entity{id: now}, map[entity.ID]*entity.Entity{id: &was}
 	for _, r := range party {
 		on := there[r.On]
 		if on == nil || on.Removed != entity.Alive || r.Entity.Removed != entity.Alive || r.Entity.Vehicle == on.ID {
 			continue
 		}
 		delete(g.portals.by, r.Entity.ID)
-		seat := entities.Place{Level: to.Level, Pos: on.Body.Pos, Rot: r.Entity.Body.Rot}
+		left := *r.Entity
+		before[left.ID] = &left
+		seat := g.entities.Along(r.Entity, before[r.On], on)
 		// A plugin may keep a rider back, but not send it elsewhere than its mount.
 		way := plugapi.Passage{To: seat}
 		if cause != entities.ThroughGateway && !isPlayer(r.Entity) && !g.admits(r.Entity, &way, cause) {
@@ -569,7 +610,7 @@ func (g *Game) arrive(e *entity.Entity, to entities.Place, cause string, x *pass
 		if g.arrived(came, to.Level, &passage{}); !isPlayer(came) {
 			delete(g.portals.by, came.ID) // only what carried it has to wait
 		}
-		g.entities.Seat(came, on)
+		g.entities.Board(came, on)
 	}
 }
 
@@ -600,20 +641,25 @@ func (g *Game) arrived(now *entity.Entity, l *tick.Level, x *passage) {
 	g.portals.by[now.ID] = x
 }
 
+// leadsHome reports whether the portal of the End between two dimensions is the way out, which may end in the End as well.
+func (g *Game) leadsHome(from, to *tick.Level) bool {
+	return to.Dim.Key != theEnd || g.land(from).kind == theEnd
+}
+
 // throughEnd leads to the platform in the End, and from there back home.
 func (g *Game) throughEnd(e *entity.Entity, to *land, stay func()) {
-	middle := block.At(geom.Vec3{X: 100, Y: 49})
-	if to.dim.Key != theEnd {
-		middle = g.levels.info.Spawn
-	}
 	from := g.entities.Level(e)
+	middle, back := block.At(geom.Vec3{X: 100, Y: 49}), g.leadsHome(from, to.level)
+	if back {
+		middle, _ = g.spawnIn(to)
+	}
 	g.follow(e, to.level, middle, entities.ThroughEnd, stay, func(e *entity.Entity) entities.Place {
-		if to.dim.Key == theEnd {
+		if !back {
 			if _, falls := e.Logic.(*blocks.Falling); falls && g.opt.DoublingPortals {
 				g.leaveTwin(e, from)
 			}
 			if g.data.Version.Protocol < protocol26_4 || !clicksPortals(e) {
-				middle = g.blocks.EndPlatform(to.level)
+				middle = g.blocks.EndPlatform(to.level, e)
 			}
 			at := middle.Foot()
 			if !isPlayer(e) {
@@ -621,10 +667,14 @@ func (g *Game) throughEnd(e *entity.Entity, to *land, stay func()) {
 			}
 			return entities.Place{Level: to.level, Pos: at, Rot: geom.Rot{Yaw: arrivalYaw, Pitch: e.Body.Rot.Pitch}}
 		}
-		if p, ok := e.Logic.(*entities.Player); ok {
-			if home, ok, _ := g.home(p); ok {
-				return home
-			}
+		p, player := e.Logic.(*entities.Player)
+		if !player {
+			home := g.roofAt()
+			home.Rot = geom.Rot{Yaw: e.Body.Rot.Yaw + home.Rot.Yaw, Pitch: min(max(e.Body.Rot.Pitch+home.Rot.Pitch, -90), 90)}
+			return home
+		}
+		if home, ok, _ := g.home(p); ok {
+			return home
 		}
 		return g.start()
 	})
@@ -729,6 +779,9 @@ func (g *Game) follow(e *entity.Entity, to *tick.Level, middle geom.BlockPos, ca
 			return
 		}
 		way := plugapi.Passage{To: place(e)}
+		if from.Ents.ByID(id) != e { // a plugin that has heard of the platform has sent it away
+			return
+		}
 		usual := way.To
 		if cause == entities.ThroughEnd && (!g.admits(e, &way, cause) || e.Removed != entity.Alive || math.IsNaN(way.To.Pos.X)) {
 			stay()
@@ -747,7 +800,7 @@ func (g *Game) follow(e *entity.Entity, to *tick.Level, middle geom.BlockPos, ca
 	}
 	g.within(g.limits.passage, func(done func(error)) {
 		g.withChunks(to, middle.Chunk(), 1, func(err error) {
-			if err == nil && played && cause == entities.ThroughEnd && to.Dim.Key != theEnd {
+			if err == nil && played && cause == entities.ThroughEnd && g.leadsHome(from, to) {
 				g.reachHome(who.body, func(error) { done(nil) }) // else the spawn is good enough
 				return
 			}

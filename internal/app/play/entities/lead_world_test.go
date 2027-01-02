@@ -2,6 +2,7 @@ package entities
 
 import (
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -248,4 +249,22 @@ func TestKnotsWithoutALeadStay(t *testing.T) {
 	equal(t, "one without its fence is there at first", alive(knot), true)
 	b.pass(1)
 	equal(t, "one without its fence is there", alive(knot), false)
+}
+
+// TestPluginsKeepKnotsWithoutAFence by refusing what they hear when its fence is gone.
+func TestPluginsKeepKnotsWithoutAFence(t *testing.T) {
+	b, _, _, _ := ledLab(t)
+	c := &curator{forbids: true}
+	b.env.Listener = c
+	b.blocks.Put(2, 64, 2, "oak_fence")
+	knot := b.knotAt(b.rooms[0], geom.BlockPos{X: 2, Y: 64, Z: 2})
+	b.pass(1)
+	equal(t, "what plugins hear beside a fence", len(c.said), 0)
+	b.blocks.Put(2, 64, 2, "air")
+	b.pass(looksEvery)
+	equal(t, "what plugins hear without one", strings.Join(c.said, ", "), "unhang 3")
+	equal(t, "is there when they refuse", alive(knot), true)
+	c.forbids = false
+	b.pass(looksEvery)
+	equal(t, "is there when they do not", alive(knot), false)
 }

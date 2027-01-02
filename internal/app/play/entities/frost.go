@@ -11,23 +11,36 @@ import (
 const (
 	freezing   key.Key = "minecraft:freeze"
 	frostSpeed key.Key = "minecraft:powder_snow" // modifier
+	frostLock          = "Paper.FreezeLock"      // saved while a plugin keeps the frost as it is
 
 	frozenAt   = 140 // ticks in powder snow
 	thaws      = 2   // ticks of that in every tick outside
 	frostEvery = 40  // ticks between two bites of the frost
 	frostHurts = 1
-	frostBites = 1.5   // points of damage by the effect
-	frostSlows = -0.05 // blocks per tick for somebody who is frozen
+	frostBites = 1.5            // points of damage by the effect
+	frostSlows = float32(-0.05) // blocks per tick for somebody who is frozen
 )
 
+// treadsSnow are the beings that powder snow carries.
+const treadsSnow key.Key = "minecraft:powder_snow_walkable_mobs"
+
+// rules reports whether a tag that only some versions have names something. In the others a pack may use the name for anything.
+func (s *Entities) rules(registry, tag key.Key, id registry.ID) bool {
+	return s.data.Knows(registry, tag) && s.data.Tagged(registry, tag, id)
+}
+
 func (s *Entities) readFrost() {
-	s.warmed = make([]bool, len(s.data.Entities))
+	s.warmed, s.snowfeet = make([]bool, len(s.data.Entities)), make([]bool, len(s.data.Entities))
 	for i := range s.warmed {
+		s.snowfeet[i] = s.data.Tagged(entityTypes, treadsSnow, registry.ID(i))
 		for _, tag := range [...]key.Key{"minecraft:immune_to_freezing", "minecraft:freeze_immune_entity_types"} {
 			s.warmed[i] = s.warmed[i] || s.data.Tagged(entityTypes, tag, registry.ID(i))
 		}
 	}
 }
+
+// Treads reports whether powder snow carries a being because of its kind.
+func (s *Entities) Treads(e *entity.Entity) bool { return s.snowfeet[e.Type] }
 
 // freezes reports whether a being can freeze: some never do, and leather keeps the others warm.
 func (s *Entities) freezes(e *entity.Entity, l *Living) bool {
@@ -63,17 +76,30 @@ func (s *Entities) chill(e *entity.Entity, l *Living, snowed bool) {
 	if cold > 0 && freezes {
 		ticks = max(min(was+cold, frozenAt), was)
 	}
+	if ticks != was && frostLocked(e) {
+		ticks = was
+	}
 	if ticks != was {
 		e.SetInt(s.known.frozen, ticks)
 	}
-	if share := float64(min(ticks, frozenAt)) / frozenAt; share > 0 {
-		l.Modify(s.known.speed, out.Modifier{Key: frostSpeed, Amount: frostSlows * share}, false)
+	if share := float32(min(ticks, frozenAt)) / frozenAt; share > 0 {
+		l.Modify(s.known.speed, out.Modifier{Key: frostSpeed, Amount: float64(frostSlows * share)}, false)
 	} else {
 		l.Unmodify(s.known.speed, frostSpeed)
 	}
 	if ticks >= frozenAt && freezes && e.Age%frostEvery == 0 {
 		s.Hurt(e, s.Damage(freezing), hurts)
 	}
+}
+
+// frostLocked reports whether the ticks in the cold stay as they are. They hurt and slow down all the same.
+func frostLocked(e *entity.Entity) bool {
+	saved := e.Extra
+	if p, ok := e.Logic.(*Player); ok {
+		saved = p.data
+	}
+	locked, _ := saved.Bool(frostLock)
+	return locked
 }
 
 func chills(s *Entities, e *entity.Entity, m *Mob, d *deed) { s.chill(e, &m.Living, d.n > 0) }

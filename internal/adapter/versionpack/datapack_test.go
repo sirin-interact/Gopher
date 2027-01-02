@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -50,7 +51,7 @@ func TestDatapackEntriesFollowVanillaOnes(t *testing.T) {
 	equal(t, "custom", biomes.Custom, []bool{false, true, false, true, true})
 	equal(t, "id", biomes.ID("zzz:sea"), registry.ID(4))
 	equal(t, "biome bits", d.BiomeBits, uint8(3))
-	equal(t, "tag", d.Tags["minecraft:worldgen/biome"]["minecraft:hills"], []registry.ID{1, 3})
+	equal(t, "tag", d.TagsOf("minecraft:worldgen/biome")["minecraft:hills"], []registry.ID{1, 3})
 	equal(t, "damage types", d.Reg["minecraft:damage_type"].Custom, []bool(nil))
 	noises := d.Reg["minecraft:worldgen/noise"]
 	equal(t, "noises", noises.Keys, []key.Key{"minecraft:cave", "aaa:bumps"})
@@ -82,8 +83,23 @@ func TestDatapackPriority(t *testing.T) {
 	stick, _ := d.Files("data/minecraft/recipe/stick.json")
 	chest, _ := d.Files("data/minecraft/recipe/chest.json")
 	equal(t, "recipes", []string{string(stick), string(chest)}, []string{`"low"`, `"high"`})
-	equal(t, "merged tag", d.Tags["minecraft:block"]["minecraft:logs"], []registry.ID{1, 2, 3})
-	equal(t, "replaced tag", d.Tags["minecraft:block"]["minecraft:mineable/axe"], []registry.ID{0})
+	equal(t, "merged tag", d.TagsOf("minecraft:block")["minecraft:logs"], []registry.ID{1, 2, 3})
+	equal(t, "replaced tag", d.TagsOf("minecraft:block")["minecraft:mineable/axe"], []registry.ID{0})
+}
+
+// The rules ask for the tags that the version itself has, and a pack does not teach an old version new ones.
+func TestDatapacksTeachNoRules(t *testing.T) {
+	d, warnings, err := loadWith(t, datapack(map[string]string{
+		"data/minecraft/tags/block/brand_new.json": `{"values":["minecraft:air"]}`,
+		"data/minecraft/tags/block/logs.json":      `{"replace":true,"values":[]}`,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "warnings", warnings, "")
+	blocks := d.TagsOf("minecraft:block")
+	equal(t, "tags", [2]int{len(blocks["minecraft:brand_new"]), len(blocks["minecraft:logs"])}, [2]int{1, 0})
+	equal(t, "known", [2]bool{d.Knows("minecraft:block", "minecraft:brand_new"), d.Knows("minecraft:block", "minecraft:logs")}, [2]bool{false, true})
 }
 
 func TestDatapackProblemsAreReported(t *testing.T) {
@@ -104,7 +120,7 @@ func TestDatapackProblemsAreReported(t *testing.T) {
 		}
 	}
 	equal(t, "files", len(d.Dir("data/a/")), 0)
-	if _, ok := d.Tags["minecraft:block"]["minecraft:logs"]; ok {
+	if _, ok := d.TagsOf("minecraft:block")["minecraft:logs"]; ok {
 		t.Error("a tag with a missing entry must be left out")
 	}
 
@@ -147,6 +163,67 @@ func TestDatapackOverlaysAndFilters(t *testing.T) {
 			t.Errorf("warnings do not name %q:\n%s", part, warnings)
 		}
 	}
+}
+
+// TestFiltersOverEntriesOfDatapacks has what the official 1.21.11 and 26.4.1 do.
+func TestFiltersOverEntriesOfDatapacks(t *testing.T) {
+	lower := datapack(map[string]string{
+		"data/mine/worldgen/biome/a.json": `{"temperature":1}`, "data/mine/worldgen/biome/b.json": `{"temperature":2}`, "data/mine/worldgen/biome/c.json": `{"temperature":3}`,
+		"data/minecraft/worldgen/biome/plains.json": `{"temperature":4}`,
+	})
+	filter := func(rule string, files map[string]string) Datapack {
+		files["pack.mcmeta"] = `{"filter":{"block":[` + rule + `]}}`
+		p := datapack(files)
+		p.Name = "filter"
+		return p
+	}
+	game := []key.Key{"minecraft:desert", "minecraft:plains", "minecraft:swamp"}
+	for name, c := range map[string]struct {
+		upper    Datapack
+		biomes   []key.Key
+		warnings string
+	}{
+		"some":      {filter(`{"namespace":"^mine$","path":"worldgen/biome/[ab].json"}`, map[string]string{}), append(slices.Clone(game), "mine:c"), ""},
+		"all":       {filter(`{"namespace":"^mine$"}`, map[string]string{}), game, ""},
+		"new again": {filter(`{"namespace":"^mine$"}`, map[string]string{"data/mine/worldgen/biome/b.json": `{"temperature":5}`}), append(slices.Clone(game), "mine:b"), ""},
+		"the game's": {filter(`{"path":"worldgen/biome/[abdp].*"}`, map[string]string{"data/minecraft/worldgen/biome/desert.json": `{"temperature":6}`}), append(slices.Clone(game), "mine:c"),
+			"cannot remove 1 registry entries"},
+	} {
+		d, warnings, err := loadWith(t, lower, c.upper)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		biomes := d.Reg["minecraft:worldgen/biome"]
+		equal(t, name, biomes.Keys, c.biomes)
+		equal(t, name+": to send", len(biomes.Wire), len(c.biomes))
+		if (c.warnings == "") != (warnings == "") || !strings.Contains(warnings, c.warnings) {
+			t.Errorf("%s: warnings %q, want %q", name, warnings, c.warnings)
+		}
+		for _, k := range []string{"a", "b", "c"} {
+			_, file := d.Files("data/mine/worldgen/biome/" + k + ".json")
+			equal(t, name+": file of "+k, file, biomes.ID(key.Key("mine:"+k)) != registry.None)
+		}
+	}
+}
+
+func TestReloadWithFilter(t *testing.T) {
+	var warnings strings.Builder
+	o := writeOptions(t, smallPack().encode(), encodeBundle(smallBundle()))
+	o.Warn = func(err error) { warnings.WriteString(err.Error() + "\n") }
+	o.Datapacks = []Datapack{datapack(map[string]string{"data/mine/worldgen/biome/a.json": `{"temperature":1}`, "data/mine/worldgen/biome/b.json": `{"temperature":1}`})}
+	d, err := Load(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.Datapacks = append(o.Datapacks, datapack(map[string]string{"pack.mcmeta": `{"filter":{"block":[{"path":"biome/a"}]}}`}))
+	fresh, err := Reload(o, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, a := fresh.File("data/mine/worldgen/biome/a.json")
+	_, b := fresh.File("data/mine/worldgen/biome/b.json")
+	equal(t, "files", [2]bool{a, b}, [2]bool{false, true})
+	equal(t, "warnings", warnings.String(), "datapack test: 1 entries of registries are new or different and count only after a restart\n")
 }
 
 type brokenFS struct{ fs.FS }
@@ -325,7 +402,7 @@ func TestExperiments(t *testing.T) {
 		t.Fatal(err)
 	}
 	equal(t, "features", d.Features, []key.Key{"minecraft:vanilla", "minecraft:trade_rebalance"})
-	equal(t, "tag", d.Tags["minecraft:worldgen/biome"]["minecraft:hills"], []registry.ID{0})
+	equal(t, "tag", d.TagsOf("minecraft:worldgen/biome")["minecraft:hills"], []registry.ID{0})
 	equal(t, "warnings", warnings.String(), "datapack fewer: Gopher does not have the feature minecraft:flying_cows yet, so it changes nothing\n"+
 		"datapack gone: skipped, there is no such datapack\n")
 	names, metas := Experiments(d)
@@ -346,6 +423,56 @@ func TestExperimentsBringTheirRules(t *testing.T) {
 	}
 	equal(t, "features", d.Features, []key.Key{"minecraft:vanilla", "minecraft:minecart_improvements", "minecraft:redstone_experiments"})
 	equal(t, "rule", d.GameRules[1], registry.GameRule{Default: 8, Min: 1, Max: 1000})
+}
+
+// A datapack turns on what it needs in a new world, and stays out of one that was made without it.
+func TestFeaturesOfDatapacks(t *testing.T) {
+	needing := func(features string) Datapack {
+		return datapack(map[string]string{"pack.mcmeta": `{"features":{"enabled":[` + features + `]}}`, "data/mine/recipe/a.json": "{}"})
+	}
+	const usual, trades, carts = key.Key("minecraft:vanilla"), key.Key("minecraft:trade_rebalance"), key.Key("minecraft:minecart_improvements")
+	for _, c := range []struct {
+		name     string
+		needs    string
+		world    []key.Key // nil for a new one
+		old      bool      // version
+		there    bool
+		features []key.Key
+		warnings string
+	}{
+		{name: "new world", needs: `"minecraft:vanilla","minecart_improvements","trade_rebalance"`, there: true, features: []key.Key{usual, carts, trades}},
+		{name: "world without it", needs: `"minecart_improvements","trade_rebalance"`, world: []key.Key{usual, trades}, features: []key.Key{usual, trades},
+			warnings: "datapack test: skipped, it needs features that this world does not have: [minecraft:minecart_improvements]\n"},
+		{name: "world that has it", needs: `"minecart_improvements"`, world: []key.Key{usual, carts}, there: true, features: []key.Key{usual, carts}},
+		{name: "needs nothing", needs: `"vanilla"`, world: []key.Key{usual}, there: true, features: []key.Key{usual}},
+		{name: "unknown", needs: `"trade_rebalance","foo:bar"`, features: []key.Key{usual},
+			warnings: "datapack test: skipped, it needs features that this world does not have: [minecraft:trade_rebalance foo:bar]\n"},
+		{name: "unknown before 26.1", needs: `"trade_rebalance","foo:bar"`, old: true, there: true, features: []key.Key{usual}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			small := smallPack()
+			if c.old {
+				small["meta"]["value"] = []string{"1.21.11", "774", "4671", "94.1"}
+			}
+			o := writeOptions(t, small.encode(), encodeBundle(smallBundle()))
+			var warnings strings.Builder
+			o.Datapacks, o.Features, o.Warn = []Datapack{needing(c.needs)}, c.world, func(err error) { warnings.WriteString(err.Error() + "\n") }
+			d, err := Load(o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, there := d.File("data/mine/recipe/a.json")
+			equal(t, "the datapack counts", there, c.there)
+			equal(t, "features", d.Features, c.features)
+			equal(t, "warnings", warnings.String(), c.warnings)
+			fresh, err := Reload(o, d)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, there = fresh.File("data/mine/recipe/a.json")
+			equal(t, "it counts after a reload", there, c.there)
+		})
+	}
 }
 
 // FuzzDatapack loads a datapack with an overlay and any file in it. One that cannot be used is left out or named, and what is used can be sent.

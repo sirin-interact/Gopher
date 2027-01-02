@@ -105,6 +105,67 @@ func TestFallingBlocksAreHeard(t *testing.T) {
 	})
 }
 
+// Measured with a sensor three blocks beside it.
+func TestLitTNTIsHeardWhenItLands(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s := sculkScene(t, d)
+		s.crowd.keen = []*entity.Entity{s.crowd.add("cow", geom.Vec3{X: 4.5, Y: 1, Z: 0.5})}
+		for _, high := range []float64{0.01, 1} {
+			s.b.Track(s.l.Level, s.crowd.Spawn(nil, s.b.known.primed, geom.Vec3{X: 0.5, Y: 1 + high, Z: 0.5}, geom.Vec3{}, &Primed{Fuse: 60}))
+			s.crowd.heard = nil
+			if s.run(20); !slices.Contains(s.crowd.heard, s.b.noises[noise.HitGround]) {
+				t.Errorf("%g above the ground: hears %v", high, s.crowd.heard)
+			}
+		}
+	})
+}
+
+// Measured under one and three blocks of water.
+func TestLandingsUnderWater(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s := sculkScene(t, d)
+		s.crowd.keen = []*entity.Entity{s.crowd.add("cow", geom.Vec3{X: 4.5, Y: 1, Z: 0.5})}
+		at := geom.Vec3{X: 0.5, Y: 1.3, Z: 0.5}
+		for what, e := range map[string]*entity.Entity{
+			"lit TNT": s.crowd.Spawn(nil, s.b.known.primed, at, geom.Vec3{}, &Primed{Fuse: 60}),
+			"sand":    s.crowd.Spawn(nil, s.b.known.falling, at, geom.Vec3{}, &Falling{State: s.state("sand"), Ticks: 1}),
+		} {
+			s.raw(p3(0, 1, 0), "water")
+			s.b.Track(s.l.Level, e)
+			s.crowd.heard = nil
+			s.run(20)
+			if heard, want := slices.Contains(s.crowd.heard, s.b.noises[noise.HitGround]), what == "sand" && d.Version.Protocol < 779; heard != want {
+				t.Errorf("%s is heard: %t", what, heard)
+			}
+		}
+	})
+}
+
+// On a shelf mushroom a falling block bounces once, to be heard by all, before it lands. Lit TNT does so in silence.
+func TestFallingBlocksBounceOnShelfMushrooms(t *testing.T) {
+	whereKnown(t, "minecraft:shelf_mushroom", func(t *testing.T, s *scene) {
+		bounce := s.b.soundNamed("minecraft:block.shelf_mushroom.bounce")
+		if bounce == registry.None {
+			t.Skip("these mushrooms make no sound")
+		}
+		for _, c := range []struct {
+			kind  registry.ID
+			logic any
+			want  int
+		}{{s.b.known.falling, &Falling{State: s.state("sand"), Ticks: 1}, 1}, {s.b.known.primed, &Primed{Fuse: 60, State: s.b.known.tnt}, 0}} {
+			s.put(p3(0, 1, 1), "stone")
+			s.put(p3(0, 1, 0), "shelf_mushroom[facing=north]")
+			s.news.sounds = nil
+			s.b.Track(s.l.Level, s.crowd.Spawn(nil, c.kind, geom.Vec3{X: 0.5, Y: 4, Z: 0.5}, geom.Vec3{}, c.logic))
+			s.run(30)
+			heard := slices.DeleteFunc(slices.Clone(s.news.sounds), func(id registry.ID) bool { return id != bounce })
+			if len(heard) != c.want {
+				t.Errorf("%T is heard %d times, not %d", c.logic, len(heard), c.want)
+			}
+		}
+	})
+}
+
 // landing is a listener that does something when a falling block comes down.
 type landing struct {
 	Quiet

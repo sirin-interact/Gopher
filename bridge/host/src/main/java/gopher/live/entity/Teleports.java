@@ -26,15 +26,15 @@ public final class Teleports {
     static int bits(TeleportFlag... flags) {
         int bits = 0;
         for (TeleportFlag flag : flags) {
-            bits |= bit(switch (flag) {
+            bits |= switch (flag) {
                 case TeleportFlag.EntityState state -> switch (state) {
-                    case RETAIN_PASSENGERS -> Keep.PASSENGERS;
-                    case RETAIN_VEHICLE -> Keep.VEHICLE;
-                    case RETAIN_OPEN_INVENTORY -> Keep.VIEW;
+                    case RETAIN_PASSENGERS -> bit(Keep.PASSENGERS);
+                    case RETAIN_VEHICLE -> 0; // Paper lets everybody get off all the same
+                    case RETAIN_OPEN_INVENTORY -> bit(Keep.VIEW);
                 };
-                case TeleportFlag.Relative relative -> of(relative);
+                case TeleportFlag.Relative relative -> bit(of(relative));
                 default -> throw new IllegalArgumentException("unknown flag " + flag);
-            });
+            };
         }
         return bits;
     }

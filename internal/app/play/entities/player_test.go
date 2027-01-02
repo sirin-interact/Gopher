@@ -2,6 +2,7 @@ package entities
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"reflect"
 	"slices"
@@ -1419,7 +1420,9 @@ func TestStrikes(t *testing.T) {
 	near(t, "y", v.Y, 0.4-0.0784/2)
 	tilt, _ := last[*out.HurtTilt](c.got)
 	near(t, "tilt", float64(tilt.Yaw), float64(-p.Body.Rot.Yaw))
-	near(t, "y in the fall", strike(false, -0.5).Y, (-0.5-0.08)*0.98)
+	for _, went := range []float64{0.42, 0.2481, 0.0831, -0.0784, -0.5169} { // the official 1.21.11 and 26.4.1 throw nobody up or down who is in the air
+		near(t, "y in the air", strike(false, went).Y, went)
+	}
 	b.SetSprinting(q, true)
 	if v := strike(true, 0); v.X > -0.19 || v.Z != 0.5 || count[*out.EntityVelocity](c.got) != 1 {
 		t.Errorf("a runner pushes by %v in %d steps", v, count[*out.EntityVelocity](c.got))
@@ -1533,6 +1536,49 @@ func TestStandingPlayersPressBlocks(t *testing.T) {
 			}
 		}
 	})
+}
+
+// heavyGround counts the steps of everybody.
+type heavyGround struct {
+	pressedGround
+	by map[entity.ID]int
+}
+
+func (g *heavyGround) Step(_ *tick.Level, _ geom.BlockPos, e *entity.Entity) { g.by[e.ID]++ }
+
+// TestStandingBeingsPressBlocks in every tick as well, which cracks the eggs of turtles. What a player rows or nothing holds does not.
+func TestStandingBeingsPressBlocks(t *testing.T) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			b := newPackLab(t, version, &testSky{})
+			ground := &heavyGround{by: map[entity.ID]int{}}
+			b.SetFeeling(ground)
+			want := map[string]int{"cow": 52, "mannequin": 52, "armor_stand": 52, "minecart": 52, "oak_boat": 52, "item": 52, "experience_orb": 52, "arrow": 0, "end_crystal": 0, "rowed": 0}
+			if b.data.Version.Protocol < itemsTread {
+				want["item"] = 52 / restingGap
+			}
+			laid := map[string]*entity.Entity{}
+			for i, name := range slices.Sorted(maps.Keys(want)) {
+				x := float64(i*3) - 14.5
+				if name == "rowed" {
+					p, _ := b.join("Anna", x, 64, 2.5)
+					laid[name] = b.lay(t, "oak_boat", x, 64, 0.5)
+					b.Interact(p, laid[name], Touch{})
+					continue
+				}
+				laid[name] = b.lay(t, name, x, 64, 0.5)
+				if m, ok := laid[name].Logic.(*Mob); ok {
+					m.SetBase(b.known.speed, 0)
+				}
+			}
+			b.pass(100)
+			clear(ground.by)
+			b.pass(52)
+			for name, n := range want {
+				equal(t, "steps of "+name, ground.by[laid[name].ID], n)
+			}
+		})
+	}
 }
 
 // TestStandingBeingsStayInBlocks that do something in every tick, such as wither roses, also while they rest.

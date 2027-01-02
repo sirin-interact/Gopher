@@ -12,7 +12,9 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 // Click is the use of a block with one hand.
@@ -116,6 +118,9 @@ func (l *level) click(at pos, c *Click) result {
 		if useBlock && k.views {
 			return byBlock(k.use(l, at, s, c))
 		}
+		if useItem {
+			l.warn(at, c, passed)
+		}
 		return passed
 	}
 	hands := !empty(c.By.Held(false)) || !empty(c.By.Held(true))
@@ -143,8 +148,39 @@ func (l *level) click(at pos, c *Click) result {
 	r := l.apply(at, c)
 	if r == done {
 		l.b.countUse(c)
+	} else {
+		l.warn(at, c, r)
 	}
 	return r
+}
+
+const (
+	warnsBelow  = 775 // since this protocol players are told of the lower end of the world, too
+	warnsOfFire = 779 // and that nothing burns beyond both ends
+)
+
+// warn tells a player that nothing can be built beyond the end of the world, when the click has done nothing else.
+func (l *level) warn(at pos, c *Click, r result) {
+	b, k, id, protocol := l.b, &l.b.known, c.Stack.Item, l.b.data.Version.Protocol
+	if l.inside(block.Next(at, c.Side)) || c.Side == geom.Down && protocol < warnsBelow || empty(c.Stack) {
+		return
+	}
+	switch {
+	case b.data.Items[id].Block > 0, id == k.waterBucket, id == k.lavaBucket, id == k.snowBucket, b.data.InBucket(id) != registry.None:
+	case (id == k.flint || id == k.fireCharge) && protocol >= warnsOfFire && r == passed: // else a plugin has forbidden to light the block
+	default:
+		return
+	}
+	l.tellEnd(c.By, c.Side)
+}
+
+// tellEnd names the last height of the world above or below.
+func (l *level) tellEnd(p Player, side face) {
+	what, y := "build.tooHigh", l.Dim.MinY+l.Dim.Height()-1
+	if side == geom.Down {
+		what, y = "build.tooLow", l.Dim.MinY
+	}
+	p.Send(&out.SystemChat{Text: text.Text{Value: nbt.NewCompound().Put("translate", what).Put("with", nbt.NewList(nbt.Int, y)).Put("color", "red")}, ActionBar: true})
 }
 
 // countUse adds the item of a click to the statistics.
@@ -237,7 +273,7 @@ func (l *level) trim(at pos, c *Click) result {
 // muddy lets water soak into soil. It is false for all other blocks.
 func (l *level) muddy(at pos, by being, costs price) bool {
 	s := l.get(at)
-	if !l.b.table.In(s, l.b.soaks) || l.b.known.mud == block.Air || !l.b.env.Listener.Touching(by, l.place(at, s), l.b.known.mud) || l.get(at) != s || !costs.paid() {
+	if !l.b.table.In(s, l.b.tags.Soaks) || l.b.known.mud == block.Air || !l.b.env.Listener.Touching(by, l.place(at, s), l.b.known.mud) || l.get(at) != s || !costs.paid() {
 		return false
 	}
 	if by != nil {
@@ -415,7 +451,7 @@ func (l *level) build(at pos, c *Click) result {
 	p := c.By
 	w := &placing{at: at, side: c.Side, cursor: c.Cursor, look: p.Body().Body.Rot, faced: p.Faced(), by: p, stack: c.Stack, replacing: true, sneaking: p.Sneaking()}
 	if clicked := l.get(at); l.kind(clicked).is(scaffold) && l.b.isItemOf(c.Stack, clicked) {
-		if !l.extend(w) {
+		if w.extends = true; !l.extend(w) {
 			return passed
 		}
 	} else if !l.givesWay(at, w) {
@@ -526,6 +562,10 @@ func (l *level) announcePlacing(w *placing, s, old state, against pos, off bool)
 	if t := l.b.table; l.kind(s).followed != nil && (t.Has(s, block.Half) || t.Has(s, block.Part)) {
 		half := block.Next(w.at, l.otherHalf(s))
 		more = []Change{{half, l.get(half)}}
+	} else if l.isMossCarpet(s) {
+		if top, ok := l.drape(w.at, s, l.halfOfThem); ok {
+			w.climbs, more = top.State, []Change{{top.Pos, l.get(top.Pos)}}
+		}
 	}
 	allowed = l.b.env.Listener.Placing(w.by, l.place(w.at, s), old, more, against, off)
 	if now = l.get(w.at); now != s && (w.inside == nil || l.entity(w.at) != w.inside) {
@@ -848,7 +888,7 @@ func (l *level) kindle(at pos, c *Click) result {
 		now = t.Put(s, block.Lit, true)
 	} else {
 		target = block.Next(at, c.Side)
-		if !l.air(target) {
+		if !l.air(target) || !l.inside(target) && !l.sparksOut(target) {
 			return passed
 		}
 		now = l.fireAt(target)
@@ -856,8 +896,14 @@ func (l *level) kindle(at pos, c *Click) result {
 			return passed
 		}
 	}
+	if !c.By.Allowed(target, now) {
+		return refused
+	}
+	if !l.inside(target) {
+		return l.sparks(target, spark, c)
+	}
 	old := l.get(target)
-	if !c.By.Allowed(target, now) || !b.env.Listener.Igniting(l.place(target, old), spark, c.By.Body(), at) || l.get(target) != old || !l.shows(target, now, c, at) {
+	if !b.env.Listener.Igniting(l.place(target, old), spark, c.By.Body(), at) || l.get(target) != old || !l.shows(target, now, c, at) {
 		return refused
 	}
 	if spark == ByFireball && !l.spend(c) {
@@ -872,6 +918,22 @@ func (l *level) kindle(at pos, c *Click) result {
 		l.noiseAt(noise.BlockPlace, target, c.By.Body(), now)
 	}
 	if spark == ByFlint {
+		l.wearOut(c, 1)
+	}
+	return done
+}
+
+// sparksOut reports whether a lighter works right above the world. It did before players were told that nothing burns there.
+func (l *level) sparksOut(at pos) bool {
+	return l.b.data.Version.Protocol < warnsOfFire && at.Y >= l.Dim.MinY+l.Dim.Height()
+}
+
+// sparks uses a lighter up where no fire can be.
+func (l *level) sparks(at pos, spark Spark, c *Click) result {
+	if spark == ByFireball && !l.spend(c) {
+		return refused
+	}
+	if l.strikes(at, spark, c.By); spark == ByFlint {
 		l.wearOut(c, 1)
 	}
 	return done

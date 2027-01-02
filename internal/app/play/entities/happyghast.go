@@ -33,14 +33,14 @@ const (
 	happyStops  = 2.0           // until it is as close as that
 	happyChase  = 1.1
 
-	happyLoud    = 4.0 // 64 blocks
-	happyPulls   = 7.0 // blocks from food at which it does not push itself on any longer
-	happyLures   = 2.5 // the same as a ghastling
-	happyWakes   = 2   // ticks that a ghastling waits before it goes somewhere for the first time
+	happyLoud    = 4.0  // 64 blocks
+	happyPulls   = 7.0  // blocks from food at which it does not push itself on any longer
+	happyLures   = 2.5  // the same as a ghastling
+	happyEager   = 1.25 // how much faster a ghastling is then
+	happyWakes   = 2    // ticks that a ghastling waits before it goes somewhere for the first time
 	happySide    = 10
-	happyUp      = 2
-	happyLow     = 4   // blocks above the ground up to which a ghastling comes down
-	happyLands   = 20  // of 100 of its flights end on the ground
+	happyUp      = 7
+	happyLands   = 50  // of 100 flights of a ghastling end on the ground or right above it
 	happyFollows = 100 // one of so many times a ghastling looks for company
 	happyLead    = 4.0 // blocks that its lead is longer than others
 	happyDetours = 10  // places it thinks of at once
@@ -78,11 +78,11 @@ func happyOf(e *entity.Entity) *Mob {
 
 func happyKind() *species {
 	k := &species{
-		goals: []goal{staysAfloat(0), happyTempted(2, 1), happyJoins(4, happyChase), happyRoams(5, 1)},
+		goals: []goal{staysAfloat(0), happyTempted(2, 1), happyJoins(4, happyChase), happyRoams(5, 1), happyFlees(1, 2)},
 		costs: path.Airy, voice: "happy_ghast", loud: happyLoud, calls: 120, heels: -1, worth: 1, diet: "minecraft:happy_ghast_food",
 		nature: func() nature { return &HappyGhast{} }, act: happyActs,
 	}
-	k.roams, k.wings, k.moves, k.airs = flies, &wings{push: ghastPush * happyUsual, light: true}, happyMoves, happyAirs
+	k.roams, k.wings, k.moves, k.airs = flies, &wings{push: ghastPush * happyUsual, light: true, wary: true}, happyMoves, happyAirs
 	k.uses, k.wounded, k.sound = happyUses, happyFalls, happySounds
 	k.wears, k.robed = func(m *Mob, slot uint8) bool { return slot == BodyArmor && !m.Baby() }, robedNever
 	k.rides = &riding{seats: happySeats, flies: true, holds: happyHeeds, pace: func(s *Entities, _ *entity.Entity, m *Mob) float64 {
@@ -293,31 +293,35 @@ func happyTempted(rank int8, pace float64) goal {
 		food := t.m.kind.eats(st)
 		return food || st.Count > 0 && !t.m.Baby() && !t.w.s.happyHarnessed(t.m) && t.w.s.data.Tagged(itemTypes, "minecraft:happy_ghast_tempt_items", st.Item)
 	}
-	holds := func(t *thought, p *Player) bool {
-		reach := t.m.Value(t.w.s.known.temptRange)
-		return p != nil && !p.Dead() && p.Mode != Spectator && between(p.Body.Pos, t.b.Pos) < reach*reach && (likes(t, p.Gear[MainHand]) || likes(t, p.Gear[OffHand]))
-	}
-	return goal{name: "tempt_for_non_pathfinders", rank: rank, uses: walks | looks, begin: func(t *thought) bool {
-		best := math.Inf(1)
-		if _, far := t.nearest(); far > sq(temptSight) {
-			return false
+	return lured(goal{name: "tempt_for_non_pathfinders", rank: rank, run: func(t *thought) {
+		near, pace := happyPulls, pace
+		if t.m.Baby() {
+			near, pace = happyLures, pace*happyEager
 		}
+		t.happyGoes(t.feeder(), near, pace)
+	}, end: happyLeaves}, func(t *thought) (best *Player) {
+		if _, far := t.nearest(); far > sq(temptSight) {
+			return nil
+		}
+		reach := t.m.Value(t.w.s.known.temptRange)
+		most := reach * reach
 		for _, g := range t.w.room.humans {
-			if far := between(g.at, t.b.Pos); far < best {
-				if p := t.w.room.players[g.who]; holds(t, p) {
-					t.m.mind.feeder, best = p.ID, far
+			if far := between(g.at, t.b.Pos); far < most {
+				if p := t.w.room.players[g.who]; likes(t, p.Gear[MainHand]) || likes(t, p.Gear[OffHand]) {
+					best, most = p, far
 				}
 			}
 		}
-		return !math.IsInf(best, 1)
-	}, stay: func(t *thought) bool { return holds(t, t.player(t.m.mind.feeder)) }, run: func(t *thought) {
-		p := t.player(t.m.mind.feeder)
-		near := happyPulls
-		if t.m.Baby() {
-			near = happyLures
-		}
-		t.happyGoes(p.Entity, near, pace)
-	}, end: happyLeaves}
+		return best
+	})
+}
+
+// happyFlees is how ghastlings get away from what hurts them. Grown ones stay calm.
+func happyFlees(rank int8, pace float64) goal {
+	g := brainFears(rank, pace)
+	begin := g.begin
+	g.begin = func(t *thought) bool { return t.m.Baby() && begin(t) }
+	return g
 }
 
 // happyGoes brings a happy ghast closer to somebody.
@@ -325,8 +329,12 @@ func (t *thought) happyGoes(o *entity.Entity, near, pace float64) {
 	t.lookAtEntity(o, headTurn)
 	if between(o.Body.Pos, t.b.Pos) <= near*near {
 		t.halt()
-	} else {
+	} else if !t.m.Baby() {
 		t.chase(o, pace, 1)
+	} else if t.looksFor(o) {
+		at := o.Body.Pos
+		at.Y++ // off the ground, and off what burns there
+		t.walk(at, pace, 1)
 	}
 }
 
@@ -384,7 +392,7 @@ func happyRoams(rank int8, pace float64) goal {
 		if between(home, t.b.Pos) > reach*reach {
 			return t.leave(home, pace)
 		}
-		to, ok := t.roost(happySide, happyUp, float64(t.b.Rot.Yaw), wingWide, func(p geom.BlockPos) geom.BlockPos { return t.perch(p, happyLow, happyLands, 1) })
+		to, ok := t.roost(happySide, happyUp, float64(t.b.Rot.Yaw), wingWide, t.happyPerch)
 		return ok && between(home, to) <= reach*reach && t.leave(to, pace)
 	}, stay: func(t *thought) bool {
 		return !t.m.Baby() || t.walking() && t.e.Age < t.m.Nature.(*HappyGhast).tires
@@ -393,6 +401,21 @@ func happyRoams(rank int8, pace float64) goal {
 			t.ghastRoams(&t.m.Nature.(*HappyGhast).drifter, t.happySpot)
 		}
 	}, end: halts}
+}
+
+// happyPerch brings every other place down to the ground or right above it. Plants count as ground.
+func (t *thought) happyPerch(p geom.BlockPos) geom.BlockPos {
+	if d := &t.m.mind.dice; d.below(100) < happyLands {
+		p = t.w.paths.Ground(p, 2*deepest)
+		p.Y += d.below(2)
+	}
+	for _, q := range [...]geom.BlockPos{p, {X: p.X, Y: p.Y - 1, Z: p.Z}} {
+		if !t.skyOpen(q) && t.w.paths.Stands(q) {
+			p.Y++
+			break
+		}
+	}
+	return p
 }
 
 // happySpot is some place around a happy ghast that is not too far from its home, and close to something. Where nothing is, it sinks.

@@ -17,6 +17,7 @@ const (
 	grindBonus     = 5 // percent of the full durability
 	maxBannerSteps = 6
 	nonePicked     = -1
+	untouched      = 0 // what the client gets in place of a choice until something changes what it can choose from
 
 	itemRegistry    = "minecraft:item"
 	patternRegistry = "minecraft:banner_pattern"
@@ -155,7 +156,7 @@ func (s *Screen) SmithingTable(st Station) *Window {
 func (s *Screen) Stonecutter(st Station) *Window {
 	w := newWindow(s, "stonecutter", st)
 	var choices []*recipe.Cutting
-	kind, picked := registry.None, nonePicked
+	kind, picked, touched := registry.None, nonePicked, false
 	made := w.station(s, false, func(in *inventory.Inventory) item.Stack {
 		x := in.Get(0)
 		now := x.Item
@@ -163,7 +164,7 @@ func (s *Screen) Stonecutter(st Station) *Window {
 			now = registry.None
 		}
 		if now != kind {
-			kind, picked, choices = now, nonePicked, s.book.Cut(choices[:0], x)
+			kind, picked, touched, choices = now, nonePicked, true, s.book.Cut(choices[:0], x)
 		}
 		if picked == nonePicked {
 			return item.Stack{}
@@ -202,7 +203,7 @@ func (s *Screen) Stonecutter(st Station) *Window {
 			w.again(made)
 		}
 	}
-	w.props = func(p *properties) { p.add(int16(picked)) }
+	w.choiceIs(&picked, &touched)
 	w.choices = func() (list []key.Key) {
 		made.Offer()
 		for _, c := range choices {
@@ -211,6 +212,18 @@ func (s *Screen) Stonecutter(st Station) *Window {
 		return list
 	}
 	return w
+}
+
+// choiceIs makes a choice the number of a window.
+func (w *Window) choiceIs(picked *int, touched *bool) {
+	w.numbers = func() []int32 { return []int32{int32(*picked)} }
+	w.props = func(p *properties) {
+		if *touched {
+			p.add(int16(*picked))
+		} else {
+			p.add(untouched)
+		}
+	}
 }
 
 // chosen asks the listener about a choice in a window and returns the one that counts. find looks for what the window offers by then.
@@ -231,6 +244,7 @@ type loom struct {
 	items    *item.Catalog
 	patterns []registry.ID
 	picked   int
+	touched  bool // something has been put in
 }
 
 // Loom returns the window of a loom.
@@ -273,7 +287,7 @@ func (s *Screen) Loom(st Station) *Window {
 			w.again(made)
 		}
 	}
-	w.props = func(p *properties) { p.add(int16(l.picked)) }
+	w.choiceIs(&l.picked, &l.touched)
 	w.choices = func() (list []key.Key) {
 		made.Offer()
 		for _, id := range l.patterns {
@@ -286,8 +300,7 @@ func (s *Screen) Loom(st Station) *Window {
 
 // listed checks a tag that older versions lack.
 func listed(c *item.Catalog, tag key.Key, x item.Stack) bool {
-	_, known := c.Data.TagsOf(itemRegistry)[tag]
-	return !known || c.Tagged(itemRegistry, tag, x.Item)
+	return !c.Data.Knows(itemRegistry, tag) || c.Tagged(itemRegistry, tag, x.Item)
 }
 
 func (l *loom) provides(x item.Stack) []registry.ID {
@@ -295,7 +308,7 @@ func (l *loom) provides(x item.Stack) []registry.ID {
 	if !ok {
 		return nil
 	}
-	ids, err := l.items.Set(patternRegistry, v)
+	ids, err := l.items.Listed(patternRegistry, v)
 	if err != nil {
 		return nil
 	}
@@ -308,11 +321,12 @@ func (l *loom) weave(banner, dye, pattern item.Stack) item.Stack {
 		before = l.patterns[l.picked]
 	}
 	l.patterns, l.picked = nil, nonePicked
+	l.touched = l.touched || !banner.Empty() || !dye.Empty() || !pattern.Empty()
 	if banner.Empty() || dye.Empty() {
 		return item.Stack{}
 	}
 	if pattern.Empty() {
-		l.patterns = l.items.Data.TagsOf(patternRegistry)["minecraft:no_item_required"]
+		l.patterns = l.items.Data.InOrder(patternRegistry, "minecraft:no_item_required")
 	} else {
 		l.patterns = l.provides(pattern)
 	}

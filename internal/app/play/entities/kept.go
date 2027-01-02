@@ -64,8 +64,13 @@ func verdictIn(c *nbt.Compound, name string) entity.Verdict {
 // Fleeting reports whether an entity goes for good together with its chunk, because a plugin wants it so. Whoever freezes the
 // entities of a chunk leaves it out.
 func Fleeting(e *entity.Entity) bool {
-	if _, ok := e.Logic.(*Bolt); ok {
+	switch x := e.Logic.(type) {
+	case *Bolt:
 		return true
+	case *Item:
+		if x.Stack.Count <= 0 { // somebody has just taken it
+			return true
+		}
 	}
 	v, _ := e.Extra.Bool(savedFleeting)
 	_, hook := e.Logic.(*Bobber) // it has no saved form
@@ -130,8 +135,38 @@ func (l *Living) SetLastHurt(v float32) { l.lastHurt = v }
 // Attacker returns who hurt a being last, or 0.
 func (l *Living) Attacker() entity.ID { return l.attacker }
 
-// ByPlayer reports whether a player, or a pet of one, gets the credit when e dies now.
-func (l *Living) ByPlayer(e *entity.Entity) bool { return l.byPlayer && e.Age-l.blamedAt <= blameTicks }
+// ByPlayer reports whether e leaves what only players and their wolves get when it dies now.
+func (l *Living) ByPlayer(e *entity.Entity) bool {
+	return l.slayer != (entity.UUID{}) && e.Age-l.slainAt < blameTicks
+}
+
+// Credited returns the last player who hurt e within five seconds, or whose wolf did, or nil. It gets the kill, whatever e dies of.
+func (s *Entities) Credited(e *entity.Entity) *entity.Entity {
+	l := LivingOf(e)
+	if l == nil || l.slayer == (entity.UUID{}) || e.Age-l.DeadFor-l.slainAt > blameTicks {
+		return nil
+	}
+	return s.inGame(l.slayer)
+}
+
+// Killer returns whom the death of e counts for: that player, otherwise who gave the last blow, or an earlier one, or nil.
+func (s *Entities) Killer(e *entity.Entity, last *Source) *entity.Entity {
+	if p := s.Credited(e); p != nil {
+		return p
+	}
+	if l := LivingOf(e); last.By == nil && l != nil {
+		return s.culprit(e, l)
+	}
+	return last.By
+}
+
+// inGame returns a player who is in the game, or nil.
+func (s *Entities) inGame(who entity.UUID) *entity.Entity {
+	if p := s.PlayerByUUID(who); p != nil {
+		return p.Entity
+	}
+	return nil
+}
 
 // AttackerOf returns the last being that hurt e, which commands know for five seconds and in every dimension, or nil.
 func (s *Entities) AttackerOf(e *entity.Entity) *entity.Entity {
@@ -139,15 +174,21 @@ func (s *Entities) AttackerOf(e *entity.Entity) *entity.Entity {
 	if l == nil || l.hurtBy == (entity.UUID{}) || e.Age-l.hurtAt > blameTicks {
 		return nil
 	}
+	by := s.anyone(l.hurtBy)
+	if b := LivingOf(by); b != nil && b.DeadFor > 0 {
+		return nil
+	}
+	return by
+}
+
+// anyone finds somebody in any level, or returns nil.
+func (s *Entities) anyone(id entity.UUID) *entity.Entity {
 	for _, r := range s.rooms {
 		if r == nil {
 			continue
 		}
-		if by := r.ents.ByUUID(l.hurtBy); alive(by) {
-			if b := LivingOf(by); b != nil && b.DeadFor > 0 {
-				return nil
-			}
-			return by
+		if e := r.ents.ByUUID(id); alive(e) {
+			return e
 		}
 	}
 	return nil
@@ -164,6 +205,8 @@ func Blame(e, by *entity.Entity) {
 	}
 	l.attacker, l.byPlayer = 0, false
 	l.blame(e, by)
+	l.slayer, _ = Backer(by)
+	l.slainAt = e.Age
 }
 
 // Fluids returns what the being stood in at its last tick.
@@ -171,20 +214,21 @@ func (l *Living) Fluids() entity.Immersion { return l.fluids }
 
 // succeeds takes over what no file has from the state that a being had before.
 func (l *Living) succeeds(was *Living) {
-	l.pause, l.lastHurt, l.scared = was.pause, was.lastHurt, was.scared
+	l.pause, l.lastHurt, l.scared, l.handles = was.pause, was.lastHurt, was.scared, was.handles
 	l.attacker, l.byPlayer, l.blamedAt = was.attacker, was.byPlayer, was.blamedAt
-	l.hurtBy, l.hurtAt, l.struck, l.struckAt = was.hurtBy, was.hurtAt, was.struck, was.struckAt
+	l.struck, l.struckAt = was.struck, was.struckAt
 	l.fight, l.clung, l.cushion, l.dropped, l.fluids = was.fight, was.clung, was.cushion, was.dropped, was.fluids
 	l.Aloof, l.excepted, l.Lungs, l.Shock, l.Shrugs = was.Aloof, was.excepted, was.Lungs, was.Shock, was.Shrugs
 	l.Jumping, l.jumpWait, l.tread, l.hisses, l.afoot = was.Jumping, was.jumpWait, was.tread, was.hisses, was.afoot
 	l.ArrowCooldown, l.StingerCooldown, l.leaving, l.life = was.ArrowCooldown, was.StingerCooldown, was.leaving, was.life
 	l.keepsFall, l.felt = was.keepsFall, was.felt
 	l.passOn(&was.Attributes)
+	l.goOn(was)
 }
 
 // resumes is succeeds for what only mobs have. Their nature stays, as windows, goals and others hold on to it.
 func (m *Mob) resumes(s *Entities, was *Mob) {
-	m.mind, m.clings, m.seated, m.reins, m.swung = was.mind, was.clings, was.seated, was.reins, was.swung
+	m.mind, m.clings, m.seated, m.reins, m.swung, m.grasped = was.mind, was.clings, was.seated, was.reins, was.swung, was.grasped
 	m.fed, m.meal, m.thriving, m.dusted = was.fed, was.meal, was.thriving, was.dusted
 	m.ground, m.grip, m.inhaled, m.jumpNext, m.hopped = was.ground, was.grip, was.inhaled, was.jumpNext, was.hopped
 	m.went, m.dry, m.dives, m.Calm, m.Parts = was.went, was.dry, was.dives, was.Calm, was.Parts
@@ -195,14 +239,6 @@ func (m *Mob) resumes(s *Entities, was *Mob) {
 	if m.Nature != nil && was.Nature != nil {
 		was.Nature.rereads(s, m.Nature)
 		m.Nature = was.Nature
-	}
-}
-
-// becomes lets whoever is busy with e go on with its new state.
-func becomes[T any](e, fresh *entity.Entity) {
-	if was, ok := e.Logic.(*T); ok {
-		*was = *fresh.Logic.(*T)
-		fresh.Logic = was
 	}
 }
 
@@ -234,6 +270,7 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 			now.listed = e
 		}
 		now.succeeds(was)
+		loadWronged(e, now, c)
 	}
 	if was, ok := e.Logic.(*Mob); ok {
 		now := fresh.Logic.(*Mob)
@@ -242,7 +279,7 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 		}
 	}
 	for i, v := range fresh.Meta {
-		if v == nil && (e.Meta[i] == nil || mob && s.unsaid[e.Type][i]) {
+		if v == nil && (e.Meta[i] == nil || (mob || isVessel(e)) && s.unsaid[e.Type][i]) {
 			continue
 		}
 		if was, ok := e.Meta[i].(int8); ok && mob && entity.Slot(i) == s.known.flags {
@@ -250,12 +287,6 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 			v = int8(uint8(now) | uint8(was)&movingFlags)
 		}
 		e.Replace(entity.Slot(i), v)
-	}
-	switch x := fresh.Logic.(type) {
-	case *Item: // a move may be on the way
-		x.next = itemMotion{drift: x.drift, delay: x.Delay}
-	case *Orb:
-		x.next.drift = x.drift
 	}
 	if h, ok := e.Logic.(*Bobber); ok {
 		fresh.Logic = h // it has no saved form
@@ -272,14 +303,12 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 		fresh.Logic.(*Cart).order = orderOf(c, was.order.Command)
 	}
 	if was, now := missileOf(e), missileOf(fresh); was != nil && now != nil {
-		if was.Owner == now.Owner {
-			now.shooter = was.shooter
+		aim, _ := e.Extra.Get(savedAim)
+		if to, _ := fresh.Extra.Get(savedAim); nbt.Equal(aim, to) {
+			now.prey = was.prey
 		}
-		now.returning, now.rested = was.returning, was.rested
-		if was.rocket != nil && now.rocket != nil {
-			if now.rocket.pulls = was.rocket.pulls; now.rocket.pulls != 0 {
-				e.SetInt(s.Types.Slot(rocketClass, "DATA_ATTACHED_TO_TARGET"), int32(now.rocket.pulls))
-			}
+		if was.rocket != nil && was.rocket.pulls != 0 {
+			e.SetInt(s.Types.Slot(rocketClass, "DATA_ATTACHED_TO_TARGET"), int32(was.rocket.pulls))
 		}
 	}
 	grown := false
@@ -292,9 +321,29 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 		fresh.Logic.(*Stand).shaken = was.shaken // or no second hit would break it
 	}
 	led, _ := e.Extra.Get(savedLead)
-	becomes[Mob](e, fresh)
-	becomes[Stand](e, fresh)
-	becomes[Mannequin](e, fresh)
+	goesOn[Mob](e, fresh, nil)
+	goesOn[Stand](e, fresh, nil)
+	goesOn[Mannequin](e, fresh, nil)
+	goesOn(e, fresh, (*Item).resumes)
+	goesOn(e, fresh, (*Orb).resumes)
+	goesOn(e, fresh, (*Projectile).resumes)
+	goesOn(e, fresh, (*Cart).resumes)
+	goesOn(e, fresh, (*Boat).resumes)
+	goesOn(e, fresh, (*Hanging).resumes)
+	goesOn(e, fresh, (*Cushion).resumes)
+	goesOn(e, fresh, (*Knot).resumes)
+	goesOn(e, fresh, (*Crystal).resumes)
+	goesOn(e, fresh, (*Eye).resumes)
+	goesOn(e, fresh, (*Cloud).resumes)
+	goesOn(e, fresh, (*Fangs).resumes)
+	goesOn(e, fresh, (*Bolt).resumes)
+	if _, ok := e.Logic.(*Cloud); ok {
+		e.Age = fresh.Age // which decides when it is over
+	}
+	if x, ok := e.Logic.(interface{ Reread(*nbt.Compound) }); ok { // it belongs to the blocks
+		x.Reread(fresh.Extra)
+		fresh.Logic = x
+	}
 	e.Logic, e.Extra, e.Tags, e.Alight, e.Friction = fresh.Logic, fresh.Extra, fresh.Tags, fresh.Alight, fresh.Friction
 	edit(e, func(b *entity.Body) {
 		if _, ok := e.Logic.(*Mannequin); ok {
@@ -321,6 +370,9 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 		}
 		if x, ok := e.Logic.(bound); ok {
 			x.bind(s, l, e.ID)
+		}
+		if x := missileOf(e); x != nil {
+			x.settle(s, e)
 		}
 		if x := villagerOf(e); x != nil {
 			s.swaps(claims, x)

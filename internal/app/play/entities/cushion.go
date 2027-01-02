@@ -59,15 +59,14 @@ func colored(s *Entities, v any) any {
 }
 
 func uncolored(s *Entities, v any) any {
-	names := s.data.Enums["DyeColor"]
-	if i, ok := v.(uint8); ok && int(i) < len(names) {
-		return strings.ToLower(names[i])
-	}
-	return nil
+	color, _ := v.(uint8)
+	return s.dye(color)
 }
 
 func (x *Cushion) bind(s *Entities, l *tick.Level, id entity.ID) {
-	x.wait = 1 + int32(id)%s.rooms[l.Index].set.HangingCheck
+	if x.wait == 0 {
+		x.wait = 1 + int32(id)%s.rooms[l.Index].set.HangingCheck
+	}
 	x.fall = func(*tick.Tick) {
 		e := l.Ents.ByID(id)
 		if !alive(e) {
@@ -122,7 +121,7 @@ func (s *Entities) lies(r *room, b *entity.Body) bool {
 	in := blockAt(b.Pos)
 	chokes := func(p geom.BlockPos) bool {
 		state, ok := r.Blocks.Get(p)
-		return ok && s.data.States[state].Flags&registry.Suffocates != 0
+		return ok && s.chokes[state]
 	}
 	if chokes(in) && chokes(blockAt(geom.Vec3{X: b.Pos.X, Y: b.Box().Max.Y - wallMargin, Z: b.Pos.Z})) {
 		return false

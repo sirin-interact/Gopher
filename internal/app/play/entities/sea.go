@@ -93,7 +93,9 @@ func (t *thought) seaNoses(g gait, strength float64) {
 	d := geom.Vec3{X: to.X - b.Pos.X, Y: to.Y - b.Pos.Y, Z: to.Z - b.Pos.Z}
 	pitch := min(max(pitchTo(d), -seaSteep), seaSteep)
 	b.Rot = turned(geom.Rot{Yaw: towards(was.Yaw, yawTo(d), seaTurn), Pitch: towards(was.Pitch, pitch, seaTilt)})
-	b.HeadYaw = b.Rot.Yaw
+	if b.HeadYaw = b.Rot.Yaw; t.m.kind.roams == swims && t.w.s.data.Version.Protocol < protocol26_4 {
+		b.HeadYaw = was.Yaw // it turns a tick after the body
+	}
 	b.Vel = plus(b.Vel, seaAhead(b.Rot, float64(g.pace)*strength))
 }
 
@@ -164,18 +166,18 @@ func (t *thought) seaFollows() {
 
 // seaSpot is place for them: the first water of some places around, or else the last of these, to which they get as close as they can.
 func (t *thought) seaSpot(side, up int32, away *geom.Vec3) (at geom.Vec3, found bool) {
-	d, here := &t.m.mind.dice, blockAt(t.b.Pos)
+	d, here, fence := &t.m.mind.dice, blockAt(t.b.Pos), t.fence(side)
 	for range placeTries + 1 {
 		p := geom.BlockPos{X: d.spread(side - 1), Y: d.spread(up), Z: d.spread(side - 1)}
 		if away != nil && float64(p.X)*(t.b.Pos.X-away.X)+float64(p.Z)*(t.b.Pos.Z-away.Z) < 0 {
 			p.X, p.Z = -p.X, -p.Z
 		}
-		p = geom.BlockPos{X: here.X + p.X, Y: here.Y + p.Y, Z: here.Z + p.Z}
-		if at = middle(p); t.w.paths.Kind(p) == path.Water {
+		p = fence.pulls(t, geom.BlockPos{X: here.X + p.X, Y: here.Y + p.Y, Z: here.Z + p.Z})
+		if at = middle(p); t.w.paths.Kind(p) == path.Water && !fence.shuts(p, false) {
 			break
 		}
 	}
-	return at, true
+	return at, !fence.shuts(blockAt(at), false)
 }
 
 // seaTurns turns the whole body to a direction, also up and down.

@@ -7,6 +7,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -183,6 +184,78 @@ func TestLandingsOnSlimeBounce(t *testing.T) {
 	})
 }
 
+// The numbers of bounces were counted on the official server, 3.3125 blocks above the mushroom. Items bounce in silence.
+func TestBouncesOnShelfMushroomsAreHeard(t *testing.T) {
+	inTheDeep(t, func(t *testing.T, b *lab, _ *testSky) {
+		if b.data.ID(blocks, "minecraft:shelf_mushroom") == registry.None {
+			t.Skip("no shelf mushrooms")
+		}
+		at, high := geom.BlockPos{Y: 63}, 63.6875+3.3125
+		heard := func() int {
+			list := b.soundsOf("block.shelf_mushroom.bounce")
+			for _, m := range list {
+				equal(t, "the sound", [...]any{m.At, m.Source, m.Volume, m.Pitch}, [...]any{block.Middle(at), sourceBlocks, float32(1), float32(1)})
+			}
+			b.audience.near = nil
+			return len(list)
+		}
+		falls := func(ground, kind string, want int) {
+			t.Helper()
+			b.blocks.Fill(-2, 63, -2, 2, 63, 2, ground)
+			var e *entity.Entity
+			switch kind {
+			case "item":
+				e = b.drop("stone", 1, 0.5, high, 0.5)
+			case "armor_stand":
+				e, _ = b.stand(t, geom.Vec3{X: 0.5, Y: high, Z: 0.5})
+			case "minecart", "oak_boat":
+				e = b.launch(kind, 0.5, high, 0.5)
+			default:
+				e, _ = b.put(kind, 0.5, high, 0.5)
+			}
+			b.audience.near = nil
+			b.pass(110)
+			equal(t, "bounces of "+kind+" heard on "+ground, heard(), want)
+			b.exit(e, entity.Discarded)
+		}
+		for kind, want := range map[string]int{"cow": 6, "armor_stand": 6, "minecart": 2, "oak_boat": 5, "item": 0} {
+			falls("shelf_mushroom", kind, want)
+		}
+		falls("slime_block", "cow", 0)
+		b.blocks.Fill(-2, 63, -2, 2, 63, 2, "shelf_mushroom")
+		p, _ := b.join("Anna", 0.5, 66, 0.5)
+		for _, c := range []struct {
+			way    []float64 // the heights above the mushroom that its client tells
+			sneaks bool
+			want   int
+		}{
+			{[]float64{1, 0.9216, 0.7664, 0, 0}, false, 1},
+			{[]float64{1, 0.9216, 0.7664, 0, 0}, true, 0},
+			{[]float64{0.0784, 0}, false, 0},
+			{[]float64{0.15, 0.0716, 0}, false, 0},
+			{[]float64{0.165, 0.0866, 0}, false, 1},
+		} {
+			b.SetSneaking(p, c.sneaks)
+			for _, up := range c.way {
+				b.Walk(p, geom.Vec3{X: 0.5, Y: 63.6875 + up, Z: 0.5}, up == 0)
+				b.pass(1)
+			}
+			equal(t, fmt.Sprintf("bounces of a player heard, by %v, sneaks: %t", c.way, c.sneaks), heard(), c.want)
+		}
+		p.Abilities.Flying = true
+		b.Walk(p, geom.Vec3{X: 0.5, Y: 64.6875, Z: 0.5}, false)
+		b.Walk(p, geom.Vec3{X: 0.5, Y: 63.6875, Z: 0.5}, true)
+		equal(t, "bounces of a player that flies heard", heard(), 0)
+
+		p.Abilities.Flying = false
+		b.hold(p, "fishing_rod", 1)
+		b.Look(p.Entity, geom.Rot{Pitch: 90})
+		b.UseItem(p, false)
+		b.pass(40)
+		equal(t, "bounces of a bobber heard", heard(), 1)
+	})
+}
+
 func TestWhoIsToBlameForAMount(t *testing.T) {
 	inTheDeep(t, func(t *testing.T, b *lab, _ *testSky) {
 		for _, c := range []struct {
@@ -228,6 +301,71 @@ func TestStepsAreCounted(t *testing.T) {
 			}
 		}
 		equal(t, "tenths of a block at which one hears a step", fmt.Sprint(at), "[17 34 51]")
+	})
+}
+
+// Measured with a sensor three blocks beside them.
+func TestShortFallsAreHeard(t *testing.T) {
+	inTheWool(t, func(t *testing.T, b *lab, ground *woolenGround) {
+		for _, high := range []float64{0, 0.01, 0.05, 0.3} {
+			e, _ := b.put("cow", 0.5, 64+high, 0.5)
+			ground.heard = nil
+			b.pass(20)
+			equal(t, fmt.Sprintf("a cow %g above the ground is heard", high), slices.Contains(ground.heard, noise.HitGround), high > 0)
+			b.exit(e, entity.Discarded)
+		}
+		b.blocks.Fill(0, 64, 8, 0, 64, 8, "rail")
+		for _, c := range []struct {
+			kind string
+			high float64
+			z    float64
+			want bool
+		}{{"minecart", 0.3, 4.5, true}, {"chest_minecart", 1, 4.5, true}, {"oak_boat", 1, 4.5, false}, {"minecart", 0.5, 8.5, false}} {
+			e := b.launch(c.kind, 0.5, 64+c.high, c.z)
+			ground.heard = nil
+			b.pass(20)
+			equal(t, fmt.Sprintf("a %s %g above the ground at %g is heard", c.kind, c.high, c.z), slices.Contains(ground.heard, noise.HitGround), c.want)
+			b.exit(e, entity.Discarded)
+		}
+		b.blocks.Fill(0, 64, 4, 0, 64, 4, "white_carpet")
+		e := b.DropItem(b.level, geom.Vec3{X: 0.5, Y: 64.0625, Z: 4.5}, geom.Vec3{}, b.stack("stone", 1), 1000)
+		b.pass(40)
+		b.blocks.Fill(0, 64, 4, 0, 64, 4, "air")
+		ground.heard = nil
+		b.pass(20)
+		equal(t, "an item is heard whose carpet is taken away", slices.Contains(ground.heard, noise.HitGround), true)
+		b.exit(e, entity.Discarded)
+	})
+}
+
+// Measured: no landing is heard under water, none after a teleport and none of who gets off.
+func TestQuietLandings(t *testing.T) {
+	inTheWool(t, func(t *testing.T, b *lab, ground *woolenGround) {
+		quiet := func(what string, e *entity.Entity, change func()) {
+			b.pass(3)
+			change()
+			ground.heard = nil
+			b.pass(80)
+			equal(t, what+" is on the ground", e.Body.OnGround && e.Body.Pos.Y == 64, true)
+			equal(t, what+" is heard", slices.Contains(ground.heard, noise.HitGround), false)
+			b.exit(e, entity.Discarded)
+		}
+		nothing := func() {}
+		b.blocks.Fill(-1, 64, 11, 1, 66, 13, "glass")
+		b.blocks.Fill(0, 64, 12, 0, 66, 12, "water")
+		husk, _ := b.put("husk", 0.5, 65.2, 12.5)
+		quiet("a husk in water", husk, nothing)
+		stand := b.deepStand(0.5, 12.5)
+		quiet("an armor stand in water", stand, func() { b.Move(stand, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 65.2, Z: 12.5}}) })
+		quiet("a minecart in water", b.launch("minecart", 0.5, 65.2, 12.5), nothing)
+		b.blocks.Put(0, 64, 4, "stone")
+		cow, _ := b.put("cow", 0.5, 65, 4.5)
+		quiet("a cow that is sent down", cow, func() { b.Move(cow, Place{Level: b.level, Pos: geom.Vec3{X: 2.5, Y: 64, Z: 4.5}}) })
+		horse, _ := b.put("horse", 8.5, 64, 4.5)
+		rider, _ := b.put("husk", 8.5, 64, 4.5)
+		b.Ride(rider, horse)
+		quiet("who gets off a horse", rider, func() { b.Dismount(rider) })
+		b.exit(horse, entity.Discarded)
 	})
 }
 

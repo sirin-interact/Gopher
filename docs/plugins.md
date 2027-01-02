@@ -13,7 +13,7 @@ Plugins run in a JVM of their own, on Java 25 or newer and with the `paper-api` 
 - `plugin.yml` and `paper-plugin.yml` work, with bootstrappers, loaders and libraries.
 - Events, scheduler, commands, services, permissions and configuration behave as on Paper. As there, use the world only on the server thread.
 - Blocks, biomes and light of loaded chunks are read from the memory of the server, on every thread and without a call. On Windows the first reads of a chunk section are calls. Other calls into the server cost more than a method call, usually less than a microsecond.
-- `/reload` does not load plugins again. If the JVM ends, for example from a lack of memory, Gopher saves, disconnects the players, starts it again and enables all plugins anew.
+- `/reload` does not load plugins again, a change of a plugin needs a restart. If the JVM ends, for example from a lack of memory, Gopher saves, disconnects the players, starts it again and enables all plugins anew.
 
 | Minecraft | `paper-api` |
 |---|---|

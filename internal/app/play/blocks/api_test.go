@@ -11,23 +11,50 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
+// TestPowerForPlugins compares with Paper in all versions: down, up, north, south, west, east and no side. What only isBlockFacePowered tells from
+// getBlockPower is a wire, whose level counts for a block beside it.
 func TestPowerForPlugins(t *testing.T) {
-	s := newScene(t).floor()
-	at := p3(0, 1, 0)
-	s.put(at, "stone")
-	s.put(p3(0, 1, 1), "stone")
-	s.put(p3(0, 2, 1), "redstone_wire[power=9]")
-	s.put(p3(1, 1, 0), "redstone_block")
-	power := func(at pos, side geom.Face, strong bool) int { return s.b.Power(s.l.Level, at, side, strong) }
-	if n, m := power(at, geom.East, false), power(at, noFace, false); n != 15 || m != 15 {
-		t.Errorf("next to a block of redstone: %d, %d", n, m)
-	}
-	if n := power(at, geom.West, false); n != 0 {
-		t.Errorf("%d from the empty side", n)
-	}
-	if n := power(at, noFace, true); n != 0 {
-		t.Errorf("a block of redstone powers a stone with %d", n)
-	}
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for _, c := range []struct {
+			name, above string
+			at          pos
+			weak        [7]int
+			strong      [7]bool
+		}{
+			{"redstone_block", "", p3(0, 0, 0), [7]int{15, 15, 15, 15, 15, 15, 0}, [7]bool{true, true, true, true, true, true, false}},
+			{"redstone_block", "", p3(1, 0, 0), [7]int{6: 15}, [7]bool{}},
+			{"redstone_torch", "", p3(0, 0, 0), [7]int{15, 0, 15, 15, 15, 15, 0}, [7]bool{true, false, true, true, true, true, false}},
+			{"repeater[facing=west,powered=true]", "", p3(0, 0, 0), [7]int{4: 15}, [7]bool{4: true}},
+			{"repeater[facing=west,powered=true]", "", p3(1, 0, 0), [7]int{6: 15}, [7]bool{6: true}},
+			{"repeater[facing=west,powered=true]", "", p3(-1, 0, 0), [7]int{}, [7]bool{}},
+			{"daylight_detector[power=7]", "", p3(1, 0, 0), [7]int{6: 15}, [7]bool{}},
+			{"redstone_wire[power=9,north=side,south=side,west=side,east=side]", "", p3(0, 0, 0), [7]int{0, 15, 15, 15, 15, 15, 15}, [7]bool{false, true, true, true, true, true, false}},
+			{"redstone_wire[power=9,north=side,south=side,west=side,east=side]", "", p3(1, 0, 0), [7]int{4: 9, 6: 9}, [7]bool{6: true}},
+			{"stone", "redstone_wire[power=9]", p3(0, 0, 0), [7]int{15, 9, 15, 15, 15, 15, 9}, [7]bool{true, true, true, true, true, true, true}},
+			{"stone", "redstone_wire[power=9]", p3(1, 0, 0), [7]int{6: 15}, [7]bool{}},
+			{"stone", "lever[face=floor,powered=true]", p3(0, 0, 0), [7]int{15, 15, 15, 15, 15, 15, 15}, [7]bool{true, true, true, true, true, true, true}},
+			{"glass", "lever[face=floor,powered=true]", p3(0, 0, 0), [7]int{6: 15}, [7]bool{6: true}},
+		} {
+			if _, err := d.ParseState(c.name); err != nil || d.ID("minecraft:block", "minecraft:glass") == registry.None {
+				continue
+			}
+			s := sceneOf(t, d, "minecraft:overworld").floor()
+			s.raw(p3(0, 1, 0), c.name)
+			if c.above != "" {
+				s.raw(p3(0, 2, 0), c.above)
+			}
+			at := p3(c.at.X, c.at.Y+1, c.at.Z)
+			for side := range 7 {
+				face := geom.Face(side)
+				if side == 6 {
+					face = noFace
+				}
+				if n, strong := s.b.Power(s.l.Level, at, face, false), s.b.Power(s.l.Level, at, face, true) > 0; n != c.weak[side] || strong != c.strong[side] {
+					t.Errorf("%s with %q on it, %d beside it, at side %d: %d and %v, want %d and %v", c.name, c.above, c.at.X, side, n, strong, c.weak[side], c.strong[side])
+				}
+			}
+		}
+	})
 }
 
 func TestLidsOfPlugins(t *testing.T) {

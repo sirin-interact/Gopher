@@ -41,7 +41,7 @@ func (g *Game) addCommands() {
 		Players: crowd{g}, Entities: population{g}, Components: components{g}, Chat: chat{g}, Modes: modes{g}, Mover: mover{g},
 		Inventories: pockets{g}, Blocks: g.blocks, Spawner: spawner{g}, Vitals: vitals{g}, Experience: experience{g}, Beings: bodily{g}, Display: display{g}, Rates: g.rates,
 		DefaultMode: func(mode uint8) { g.opt.Mode = mode }, ForceMode: g.forceMode,
-		Clocks: timepiece{g, plugapi.SkipCommand}, Rules: rules{g}, Difficulty: rules{g}, Weather: weather{g}, Spawns: spawns{g}, Borders: borders{g}, Saver: saver{g}, Scoreboard: g.boards,
+		Clocks: timepiece{g, plugapi.SkipCommand}, Rules: rules{g}, Difficulty: rules{g}, Weather: weather{g}, Spawns: decrees{spawns{g}}, Borders: borders{g}, Saver: saver{g}, Scoreboard: g.boards,
 		Advancements: g.progress, Recipes: g.progress, Forced: g.chunks, Reach: g.open, Fetch: g.fetch, Pace: o.Engine, Locator: g.locator(), Templates: g.templates, Painter: g.painter(), Packs: g.packsOf(), Cameras: cameras{g}, Marks: marks{g}, Interests: landmarks{g},
 		Check: func(m out.Message) error { _, err := g.opt.Encode(m); return err },
 		Access: &cmds.Access{
@@ -340,6 +340,19 @@ func (m mover) Teleport(e *entity.Entity, to cmds.Place) *entity.Entity {
 		if p.body.Dead() && p.body.Removed != entity.Alive {
 			return e // it stays where it died until it asks for a new life, and the command says nothing of that, as on Paper
 		}
+		if _, asleep := p.body.Asleep(); asleep {
+			was := p.body.Body
+			if m.entities.WakeUp(p.body); !p.alive() {
+				return nil
+			}
+			if _, asleep = p.body.Asleep(); asleep {
+				return e // a plugin keeps it there, and the command says nothing of that, as on Paper
+			}
+			to = shifted(to, &was, &p.body.Body)
+			if p.body.Placed() {
+				p.session.Put()
+			}
+		}
 		if !p.session.Teleport(session.Place(to), byCommand) {
 			return nil
 		}
@@ -350,14 +363,36 @@ func (m mover) Teleport(e *entity.Entity, to cmds.Place) *entity.Entity {
 	}
 	if came != e {
 		m.blocks.Track(to.Level, came)
+		for _, x := range m.entities.Party(came) {
+			m.blocks.Track(to.Level, x.Entity)
+		}
 	}
 	// It goes on along the axes that were given as offsets, but it neither rises nor falls. Plugins may name the same cause for theirs.
 	m.entities.Brake(came, to.Relative&keepsSpeedX != 0, false, to.Relative&keepsSpeedZ != 0)
 	return came
 }
 
+// shifted adds to what was given as an offset how somebody has moved since it was worked out.
+func shifted(to cmds.Place, was, now *entity.Body) cmds.Place {
+	by := now.Pos.Minus(was.Pos)
+	for bit, x := range [...]struct{ v, by *float64 }{{&to.Pos.X, &by.X}, {&to.Pos.Y, &by.Y}, {&to.Pos.Z, &by.Z}} {
+		if to.Relative>>bit&1 != 0 {
+			*x.v += *x.by
+		}
+	}
+	if to.Relative&yaws != 0 {
+		to.Rot.Yaw += now.Rot.Yaw - was.Rot.Yaw
+	}
+	if to.Relative&pitches != 0 {
+		to.Rot.Pitch += now.Rot.Pitch - was.Rot.Pitch
+	}
+	return to
+}
+
 // Bits of cmds.Place.Relative.
 const (
+	yaws        = 8
+	pitches     = 16
 	keepsSpeedX = 32
 	keepsSpeedZ = 128
 )
@@ -459,7 +494,20 @@ func (s spawns) WorldSpawn(l *tick.Level) geom.BlockPos {
 	return at
 }
 
+// decrees are the spawns as commands set them: all dimensions of the level share one, which goes where the command is given.
+type decrees struct{ spawns }
+
+func (o decrees) SetWorldSpawn(l *tick.Level, at geom.BlockPos, look geom.Rot) {
+	o.choose(l, at, look, o.land(l).own == nil)
+}
+
+// SetWorldSpawn changes the spawn of one world only. Where players begin stays in its dimension.
 func (s spawns) SetWorldSpawn(l *tick.Level, at geom.BlockPos, look geom.Rot) {
+	s.choose(l, at, look, s.land(l) == s.spawnLand())
+}
+
+// choose sets the spawn of a world, which is that of the level when players begin there.
+func (s spawns) choose(l *tick.Level, at geom.BlockPos, look geom.Rot, level bool) {
 	place := s.land(l)
 	if x := place.search; x != nil {
 		if s.api != nil && s.api.HearsSpawns() {
@@ -472,23 +520,49 @@ func (s spawns) SetWorldSpawn(l *tick.Level, at geom.BlockPos, look geom.Rot) {
 	if s.api != nil && (was != at || wasLook != look) {
 		defer s.api.SpawnMoved(l, was, wasLook)
 	}
+	if level && place.dim.Key != s.levels.spawnDimension() {
+		s.moveSpawn(place, at)
+	}
 	switch {
 	case place.own != nil:
 		place.own.Spawn, place.own.SpawnRot, place.own.Begun = at, look, true
 		s.publisher.Everywhere(l, s.spawnMessage(place))
-	case place.apart != nil: // nobody but plugins asks for it, because players begin in the first world
+		s.holdHaven()
+		return
+	case place.apart != nil: // nobody but plugins asks for it, unless players begin there
 		place.apart.Spawn, place.apart.SpawnRot, place.apart.Begun = at, look, true
-	case place == s.main():
+	case !level:
+		place.begins = &beginning{at, look}
+	}
+	if level {
 		s.levels.info.Spawn, s.levels.info.SpawnRot = at, look
 		s.levels.info.Raw.PutBool("initialized", true)
 		if s.spawn != nil { // plugins hear of a world before its spawn is held
 			s.spawn.Move(at.Chunk())
 		}
 		s.publisher.Everyone(s.spawnMessage(place))
-	default:
-		place.begins = &beginning{at, look}
 	}
 	s.holdHaven()
+}
+
+// moveSpawn lets players begin in another dimension of the level. The one where they began keeps its spawn for plugins.
+func (g *Game) moveSpawn(to *land, at geom.BlockPos) {
+	info, from := g.levels.info, g.spawnLand()
+	if from != to && from.apart == nil {
+		pos, look := g.spawnIn(from)
+		from.begins = &beginning{pos, look}
+	}
+	spawn, ok := info.Raw.Compound("spawn")
+	if !ok {
+		spawn = nbt.NewCompound()
+		info.Raw.Put("spawn", spawn)
+	}
+	spawn.Put("dimension", string(to.dim.Key))
+	to.begins = nil
+	if g.spawn != nil {
+		g.spawn.Release()
+		g.spawn = g.chunks.Ticket(to.level, at.Chunk(), spawnView, -1)
+	}
 }
 
 func (s spawns) SetSpawn(p cmds.Player, l *tick.Level, at geom.BlockPos, look geom.Rot) {

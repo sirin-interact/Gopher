@@ -2902,6 +2902,46 @@ func TestAllaysHearNotes(t *testing.T) {
 	})
 }
 
+// TestAllaysHearTheNearestNote: of note blocks that play in one tick an allay hears the nearest, and the first of two that are equally far.
+// A note that is on its way keeps it from hearing others.
+func TestAllaysHearTheNearestNote(t *testing.T) {
+	inEverySky(t, "allay", func(t *testing.T, b *lab, _ *testSky) {
+		for _, c := range []struct {
+			what  string
+			first int32 // blocks away
+			later int   // ticks until the next one plays
+			next  int32
+			hears int32
+		}{{"the far one first", -9, 0, 4, 4}, {"the near one first", 4, 0, -9, 4}, {"equally far", -5, 0, 5, -5}, {"a tick later", -12, 1, 2, -12}, {"six ticks later", -12, 6, 2, -12}} {
+			e, m := b.put("allay", 0.5, 64, 0.5)
+			m.SetBase(b.known.airspeed, 0)
+			at := func(x int32) geom.BlockPos { return geom.BlockPos{X: x, Y: 64} }
+			for _, x := range []int32{c.first, c.next} {
+				b.blocks.Put(x, 64, 0, "note_block")
+			}
+			b.HearNote(b.level, at(c.first))
+			b.pass(c.later)
+			b.HearNote(b.level, at(c.next))
+			x := m.Nature.(*Allay)
+			b.until(c.what, 20, func() bool { return x.Heeds > 0 })
+			equal(t, c.what, x.Block.Pos, at(c.hears))
+			b.exit(e, entity.Discarded)
+			for _, x := range []int32{c.first, c.next} {
+				b.blocks.Put(x, 64, 0, "air")
+			}
+		}
+		_, m := b.put("allay", 0.5, 64, 0.5)
+		b.blocks.Put(9, 64, 0, "note_block")
+		b.HearNote(b.level, geom.BlockPos{X: 9, Y: 64})
+		b.pass(2)
+		b.blocks.Put(9, 64, 0, "air")
+		for range 12 {
+			b.pass(1)
+			equal(t, "likes a block that is gone", m.Nature.(*Allay).Heeds, 0)
+		}
+	})
+}
+
 // TestAllaysThrowOnNoteBlocks has a player on a note block to whom an allay throws.
 func TestAllaysThrowOnNoteBlocks(t *testing.T) {
 	inEverySky(t, "allay", func(t *testing.T, b *lab, _ *testSky) {
@@ -3659,6 +3699,7 @@ func TestTemptingHappyGhasts(t *testing.T) {
 				closest = happyLures - 1
 			}
 			equal(t, "keeps away", between(e.Body.Pos, p.Body.Pos) > closest*closest, true)
+			equal(t, "off the ground", e.Body.Pos.Y > 64.5, true)
 			b.hold(p, "dirt", 1)
 			old, near := m.Nature.(*HappyGhast).Home, map[geom.BlockPos]bool{}
 			for range 3 {
@@ -3670,6 +3711,80 @@ func TestTemptingHappyGhasts(t *testing.T) {
 			equal(t, "new home", [2]bool{home != old, near[home]}, [2]bool{true, true})
 		})
 	}
+}
+
+// TestGhastlingsStayAbovePlants: where they come down they are as high above plants as above the ground. Every other place stays where it is.
+func TestGhastlingsStayAbovePlants(t *testing.T) {
+	inEverySky(t, "happy_ghast", func(t *testing.T, b *lab, _ *testSky) {
+		e := b.load(t, "happy_ghast", geom.Vec3{X: 0.5, Y: 67, Z: 0.5}, "Age", int32(-24000))
+		for _, c := range []struct {
+			plant string
+			low   int32
+		}{{"air", 64}, {"short_grass", 65}, {"wither_rose", 65}} {
+			b.blocks.Fill(0, 64, 0, 0, 64, 0, c.plant)
+			got := map[int32]int{}
+			for range 1000 {
+				got[b.shoreThought(e).happyPerch(geom.BlockPos{Y: 72}).Y]++
+			}
+			for y, want := range map[int32]int{c.low: 250, c.low + 1: 250, 72: 500} {
+				if got[y] < want-60 || got[y] > want+60 {
+					t.Errorf("%s: %d of 1000 at %d, want about %d", c.plant, got[y], y, want)
+				}
+			}
+		}
+	})
+}
+
+// TestGhastlingsFlee: twice as fast as usual, from what their tag names and from nothing else. Grown ones do not care.
+func TestGhastlingsFlee(t *testing.T) {
+	inEverySky(t, "happy_ghast", func(t *testing.T, b *lab, _ *testSky) {
+		p, _ := b.join("Anna", -11.5, 64, 0.5)
+		b.hold(p, "snowball", 1)
+		for _, c := range []struct {
+			name, harm string
+			growth     int32
+			want       bool
+		}{{"withering", "wither", forever, true}, {"a blow", "player_attack", forever, true}, {"a fall", "fall", forever, false}, {"withering of a grown one", "wither", 0, false}} {
+			e, m := b.put("happy_ghast", 0.5, 70, 0.5)
+			b.SetGrowth(e, c.growth)
+			b.pass(3)
+			b.Hurt(e, b.Damage(key.MC(c.harm)), 1)
+			pace, flees := 0.0, 0
+			for range 250 {
+				b.pass(1)
+				if m.mind.goals&(1<<4) != 0 {
+					pace, flees = max(pace, m.mind.want.pace), flees+1
+				}
+			}
+			equal(t, c.name, pace, map[bool]float64{true: 2}[c.want])
+			equal(t, c.name+": for a while", flees >= brainFear, c.want)
+			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
+// TestWaysOfGhastlings: they go up or down at once and not step by step, and then on one block above the ground or the plants on it, but not
+// above water.
+func TestWaysOfGhastlings(t *testing.T) {
+	inEverySky(t, "happy_ghast", func(t *testing.T, b *lab, _ *testSky) {
+		e := b.load(t, "happy_ghast", geom.Vec3{X: 0.5, Y: 69, Z: 0.5}, "Age", int32(-24000))
+		b.pass(1)
+		for _, c := range []struct {
+			ground     string
+			from, goal int32
+			way        [4]int32 // after 1, 2, 3 and 8 steps
+		}{
+			{"air", 69, 64, [4]int32{69, 68, 67, 65}}, {"short_grass", 69, 65, [4]int32{69, 68, 67, 66}},
+			{"short_grass", 65, 65, [4]int32{65, 66, 66, 66}}, {"water", 65, 65, [4]int32{65, 65, 65, 65}},
+		} {
+			b.blocks.Fill(-1, 64, -1, 12, 64, 1, c.ground)
+			b.setPlace(e, geom.Vec3{X: 0.5, Y: float64(c.from), Z: 0.5}, geom.Rot{})
+			x := b.shoreThought(e)
+			equal(t, "finds a way", x.leave(middle(geom.BlockPos{X: 10, Y: c.goal}), 1), true)
+			way := x.m.mind.way
+			equal(t, fmt.Sprintf("%+v", c), [4]int32{way[0].Y, way[1].Y, way[2].Y, way[7].Y}, c.way)
+		}
+	})
 }
 
 func TestHappyGhastsKeepCalm(t *testing.T) {

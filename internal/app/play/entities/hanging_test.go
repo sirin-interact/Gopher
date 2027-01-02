@@ -553,7 +553,7 @@ func TestStandsThatRestCostNothing(t *testing.T) {
 	w.enter(b.Entities, b.rooms[0])
 	equal(t, "intents", len(e.Logic.(actor).act(w, e, nil)), 0)
 	b.blocks.Put(0, 63, 1, "air")
-	b.pass(restingGap + 2)
+	b.pass(2)
 	if e.Body.Pos.Y >= 64 {
 		t.Error("it hovers over a hole")
 	}
@@ -561,6 +561,27 @@ func TestStandsThatRestCostNothing(t *testing.T) {
 	b.pass(1)
 	if e.Body.Vel == (geom.Vec3{}) {
 		t.Error("nobody can push it")
+	}
+}
+
+func TestNobodyRestsOnWhatAPistonMoves(t *testing.T) {
+	b, _, _ := newGallery(t)
+	b.blocks.Fill(-2, 63, -2, 2, 63, 2, "moving_piston")
+	top := 1.0
+	b.rooms[0].ents.Moving = func(dst []geom.AABB, p geom.BlockPos) []geom.AABB {
+		x, y, z := float64(p.X), float64(p.Y), float64(p.Z)
+		return append(dst, geom.AABB{Min: geom.Vec3{X: x, Y: y, Z: z}, Max: geom.Vec3{X: x + 1, Y: y + top, Z: z + 1}})
+	}
+	stand, _ := b.stand(t, geom.Vec3{X: -1.5, Y: 64, Z: 0.5})
+	cow, _ := b.put("cow", 0.5, 64, 0.5)
+	b.pass(4)
+	for _, e := range []*entity.Entity{stand, cow} {
+		equal(t, "height on a block on its way", e.Body.Pos.Y, 64)
+	}
+	top = 0.5
+	b.pass(2)
+	for _, e := range []*entity.Entity{stand, cow} {
+		equal(t, string(b.Types.Info(e.Type).Key)+" follows the block", e.Body.Pos.Y < 64, true)
 	}
 }
 
@@ -626,6 +647,22 @@ func TestPistonsPushFramesOff(t *testing.T) {
 	equal(t, "stands", b.Dislodge(stand), false)
 	c.heard(t, "unhang 3")
 	equal(t, "left", b.dropped()["minecraft:item_frame"], 1)
+}
+
+// Measured: neither pistons nor the lids of shulker boxes move these.
+func TestSomeStayWhenPushed(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		equal(t, "a player stays", b.Dislodge(p.Entity), false)
+		p.Mode = Spectator
+		equal(t, "a spectator stays", b.Dislodge(p.Entity), true)
+		for kind, stays := range map[string]bool{"area_effect_cloud": true, "interaction": true, "ominous_item_spawner": true, "end_crystal": false, "minecart": false, "pig": false} {
+			e := b.load(t, kind, geom.Vec3{X: 4.5, Y: 64, Z: 0.5})
+			equal(t, kind+" stays", b.Dislodge(e), stays)
+			equal(t, kind+" is there", alive(e), true)
+			b.exit(e, entity.Discarded)
+		}
+	})
 }
 
 func TestDispensersPutUpStands(t *testing.T) {
@@ -697,7 +734,7 @@ func TestLeads(t *testing.T) {
 	c.said = nil
 	b.blocks.Put(3, 64, 3, "air")
 	b.pass(110)
-	c.heard(t, "untie HOLDER_GONE")
+	c.heard(t, "unhang 3", "untie HOLDER_GONE")
 	equal(t, "leads", b.dropped()["minecraft:lead"]+p.Inventory.Get(p.Held).Count, 2) // some roll to the player
 	equal(t, "free", b.HolderOf(cow) == nil, true)
 }
@@ -741,7 +778,7 @@ func TestLeadsBreak(t *testing.T) {
 	equal(t, "leads", b.dropped()["minecraft:lead"], 2)
 	equal(t, "ties", len(b.rooms[0].tied), 0)
 	zombie := b.Spawn(b.level, b.Types.ID("minecraft:zombie"), geom.Vec3{X: 2.5, Y: 64, Z: 3.5}, ByPlugin)
-	equal(t, "zombies", b.Lead(zombie, p.Entity), false)
+	equal(t, "zombies, which a plugin may tie", b.Lead(zombie, p.Entity), true)
 }
 
 func TestAnimalsWalkOnALead(t *testing.T) {

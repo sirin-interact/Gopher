@@ -32,8 +32,10 @@ type behavior struct {
 	diagonal func(l *level, p pos, s state, how change, depth int)
 	update   func(l *level, p pos, s state, source registry.ID, moved bool)
 
-	tick   func(l *level, p pos, s state)
-	random func(l *level, p pos, s state)
+	tick      func(l *level, p pos, s state)
+	random    func(l *level, p pos, s state)
+	tickRead  query // neighbourhood read made by a scheduled tick
+	fieldRead query // neighbourhood read made by a random tick
 	// idle tells that a random tick changes nothing. Workers call it while the world does not change.
 	idle func(l *level, p pos, s state) bool
 
@@ -48,6 +50,7 @@ type behavior struct {
 	strong  func(l *level, p pos, s state, side face) int
 	stores  bool // power and strong look into its block entity
 	measure func(l *level, p pos, s state) int
+	backed  bool // only a comparator at its back can measure it
 	event   func(l *level, p pos, s state, a, b uint8) bool
 
 	inside  func(l *level, p pos, s state, e *entity.Entity)
@@ -84,7 +87,6 @@ const (
 	observer
 	liquid // nothing but a fluid
 	fire
-	frosted
 	snowLayer
 	movingPiston
 	pistonBase

@@ -77,6 +77,7 @@ type hooks struct {
 	airy   bool      // its ways in the water may end right above it
 	tires  bool      // before 26.4 it gives a way up after a while
 	flings bool      // its hit throws others in a way of its own
+	choosy bool      // picks things up in its own way, or not at all
 	alert  bool      // reconsiders its goals in every tick
 	ghasts bool      // hunts ghasts, too
 	rush   float64   // the pace of one with a spear who rides on it, 0 for 1
@@ -87,7 +88,6 @@ type hooks struct {
 	dreads key.Key   // tag of the damage it runs from, "" for the usual one
 	wares  []key.Key // sets of offers of one that trades without a job
 	reload [2]int32  // ticks between two shots with a bow, and in hard worlds
-	light  bool      // walks on powder snow
 	skims  bool      // walks on lava
 	sleek  bool      // water hardly slows it down
 	shade  uint8     // slot of the gear that keeps the sun off, 0 for the head
@@ -434,12 +434,10 @@ func (s *Entities) bears(child, a, b *entity.Entity) {
 // harmless reports whether others need not run from a being that they fear.
 func (m *Mob) harmless() bool { return m.kind != nil && m.kind.mild != nil && m.kind.mild(m) }
 
-// walksOn returns what soft things carry a being because of its species.
-func walksOn(e *entity.Entity) (snow, lava bool) {
-	if m, ok := e.Logic.(*Mob); ok && m.kind != nil {
-		return m.kind.light, m.kind.skims
-	}
-	return false, false
+// skims reports whether lava carries a being because of its species.
+func skims(e *entity.Entity) bool {
+	m, ok := e.Logic.(*Mob)
+	return ok && m.kind != nil && m.kind.skims
 }
 
 // munches is the sound of a being that is fed. Most of them make none.

@@ -159,6 +159,8 @@ func removedPlate(l *level, p pos, s state, moved bool) {
 	}
 }
 
+const platesTellAll = 775 // protocol from which on plates tell of every change, and not only when they are pressed and when they are free again
+
 func tickPlate(l *level, p pos, s state) {
 	if plateStrength(l, p, s) > 0 {
 		l.weigh(p, s)
@@ -170,14 +172,18 @@ func (l *level) weigh(p pos, s state) {
 	t, k := l.b.table, l.kind(s)
 	weighted := t.Has(s, block.Power)
 	old, now := plateStrength(l, p, s), 0
-	if on := l.loadOn(p, s, plateArea, weighted || k.wood.everything); on > 0 && weighted {
+	if on := l.loadOn(p, s, plateArea, weighted || k.wood.everything, weighted, weighted || old == 0); on > 0 && weighted {
 		now = int(ceilDiv(min(on, int(k.number))*fullPower, int(k.number)))
 	} else if on > 0 {
 		now = fullPower
 	}
-	now = l.current(p, s, old, now)
+	if old == 0 || now == 0 || l.b.data.Version.Protocol >= platesTellAll {
+		now = l.current(p, s, old, now)
+	}
 	if l.get(p) != s {
-		return
+		if s = l.get(p); l.kind(s) != k {
+			return
+		}
 	}
 	if now != old {
 		next := t.Put(s, block.Powered, now > 0)
@@ -590,7 +596,7 @@ func (l *level) measuredInput(p pos, s state) (n int, steady bool) {
 	there := l.get(at)
 	if k := l.kind(there); k.measure != nil {
 		steady = l.steady(at, there)
-		return k.measure(l, at, there), steady
+		return l.measureFrom(at, there, side), steady
 	}
 	if n < fullPower && t.Any(there, registry.Conducts) {
 		at = block.Next(at, side)
@@ -598,13 +604,22 @@ func (l *level) measuredInput(p pos, s state) (n int, steady bool) {
 		framed := l.b.env.Beings.Signal(l.Level, at, side)
 		if k := l.kind(there); k.measure != nil {
 			steady = l.steady(at, there)
-			framed = max(framed, k.measure(l, at, there))
+			framed = max(framed, l.measureFrom(at, there, side))
 		}
 		if framed >= 0 {
 			n = framed
 		}
 	}
 	return n, steady
+}
+
+// measureFrom measures a block for a comparator that looks at it in a direction.
+func (l *level) measureFrom(p pos, s state, way face) int {
+	k := l.kind(s)
+	if k.backed && way != l.b.table.Facing(s) {
+		return 0
+	}
+	return k.measure(l, p, s)
 }
 
 // steady reports whether a block can be measured twice with the same result: not a rail, which draws lots among the minecarts on it, and

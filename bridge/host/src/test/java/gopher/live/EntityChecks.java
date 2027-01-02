@@ -91,6 +91,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.ArrowBodyCountChangeEvent;
+import org.bukkit.event.entity.EntityDismountEvent;
 import org.bukkit.event.entity.EntitySpawnEvent;
 import org.bukkit.event.vehicle.VehicleCreateEvent;
 import org.bukkit.inventory.EquipmentSlot;
@@ -604,7 +605,20 @@ final class EntityChecks {
         same(List.of(rider), cow.getPassengers());
         same(cow, rider.getVehicle());
         fails(IllegalArgumentException.class, () -> cow.addPassenger(cow));
+        Listener keeper = new Listener() {
+            @EventHandler
+            void on(EntityDismountEvent event) {
+                event.setCancelled(event.getEntity() == rider);
+            }
+        };
+        Bukkit.getPluginManager().registerEvents(keeper, Anybody.PLUGIN);
+        try {
+            holds(rider.leaveVehicle() && !cow.isEmpty(), "kept, which Paper does not tell either");
+        } finally {
+            HandlerList.unregisterAll(keeper);
+        }
         holds(rider.leaveVehicle() && cow.isEmpty(), "dismounted");
+        holds(!rider.leaveVehicle(), "rides on nothing");
     }
 
     /** In another world the core gives an entity another number. Plugins that hold it need not know. */
@@ -1003,12 +1017,16 @@ final class EntityChecks {
         bee.setTimeSinceSting(30);
         same(30, bee.getTimeSinceSting());
         fails(IllegalArgumentException.class, () -> bee.setTimeSinceSting(-1));
+        same(TriState.NOT_SET, bee.getRollingOverride());
+        bee.setRollingOverride(TriState.TRUE);
+        same(TriState.TRUE, bee.getRollingOverride());
         Allay allay = world().spawn(place(), Allay.class);
         same(null, allay.getJukebox());
         ((HostEntity) allay).field("jukebox", new int[] {1, 65, 2});
         same(new Location(world(), 1, 65, 2), allay.getJukebox());
         Vindicator raider = world().spawn(place(), Vindicator.class);
         raider.setTicksOutsideRaid(12);
+        same(List.of(0, 20), List.of(raider.getMaxFireTicks(), LiveChecks.player("Alice").getMaxFireTicks()));
         same(12, raider.getTicksOutsideRaid());
 
         Guardian guardian = world().spawn(place(), Guardian.class);

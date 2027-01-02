@@ -32,8 +32,10 @@ func (s *Entities) Stream(l *tick.Level, f uint16, p geom.BlockPos) (height floa
 
 // Finish ends the use of an item as if its time was over.
 func (s *Entities) Finish(p *Player) {
-	if p.using.what != idle {
-		p.using.ticks = max(p.using.ticks, p.using.lasts-1)
+	if p.using.what == consumes {
+		s.finishMeal(p)
+	} else {
+		s.StopUsing(p)
 	}
 }
 
@@ -106,6 +108,16 @@ func (s *Entities) Detonate(e *entity.Entity, power float64) bool {
 		x.bomb.power, x.bomb.factor = power, 0
 	}
 	s.burst(e, x, 0)
+	return true
+}
+
+// Light lets the TNT on a minecart burn for so many ticks, unless somebody objects.
+func (s *Entities) Light(e *entity.Entity, ticks int32) bool {
+	x, ok := e.Logic.(*Cart)
+	if !ok || x.bomb == nil {
+		return false
+	}
+	s.light(e, x, ticks)
 	return true
 }
 
@@ -224,7 +236,27 @@ func (s *Entities) Beam(e *entity.Entity) (ticks, lasts int32, ok bool) {
 	if lasts = guardianCharge; s.Types.Info(e.Type).Class == "ElderGuardian" {
 		lasts = elderCharge
 	}
+	if x.aims == 0 && x.whom == 0 { // it has never aimed
+		return 0, lasts, true
+	}
 	return lasts - x.aims, lasts, true
+}
+
+// ShowBeam lets the beam of a guardian shine at its prey, or go out. It reports false without prey.
+func (s *Entities) ShowBeam(e *entity.Entity, on bool) bool {
+	x, ok := natureIn[*Guardian](e)
+	if !ok {
+		return false
+	}
+	var at int32
+	if on {
+		if at = int32(TargetOf(e)); at == 0 {
+			return false
+		}
+	}
+	x.lit = on
+	s.mark(e, "Guardian", "DATA_ID_ATTACK_TARGET", at)
+	return true
 }
 
 // SetBeam changes for how long a guardian has aimed. Its beam hurts in the next tick when that is long enough.

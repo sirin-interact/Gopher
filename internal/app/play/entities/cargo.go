@@ -275,5 +275,12 @@ func (s *Entities) empty(e *entity.Entity, l *tick.Level, why entity.Removal) {
 	}
 }
 
-// Vanish takes an entity that is no player out of the world, and what it carries falls to the ground.
-func (s *Entities) Vanish(e *entity.Entity) { s.exitAs(e, entity.Discarded, Erased) }
+// Vanish takes an entity that is no player out of the world, and what it carries falls to the ground, but not its lead.
+func (s *Entities) Vanish(e *entity.Entity) {
+	if r := s.roomOf(e); r != nil && LivingOf(e) != nil {
+		if t := r.leadOf(e); t != nil {
+			t.taken = true
+		}
+	}
+	s.exitAs(e, entity.Discarded, Erased)
+}

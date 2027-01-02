@@ -341,8 +341,8 @@ func tryAccounts(e *outsider) {
 	e.bob.must("chat", e.bob.Chat("here I am"))
 	e.alice.hears("here I am")
 	e.bob.runs("minecraft:me bows")
-	e.gets(e.toAlice, "player_chat", "bows")
-	if e.toAlice.has("player_chat", "let me in") || e.toAlice.has("system_chat", "let me in") || e.toAlice.has("player_chat", "waves") || e.toAlice.has("system_chat", "waves") {
+	e.gets(e.toAlice, "disguised_chat", "bows")
+	if e.toAlice.has("player_chat", "let me in") || e.toAlice.has("system_chat", "let me in") || e.toAlice.has("disguised_chat", "waves") || e.toAlice.has("system_chat", "waves") {
 		e.Error("Bob could chat or use commands before he had logged in")
 	}
 	e.bob.walk(at.X+2, at.Z)

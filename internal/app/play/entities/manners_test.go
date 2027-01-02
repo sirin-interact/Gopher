@@ -1,11 +1,13 @@
 package entities
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -19,6 +21,13 @@ type listensToAll struct {
 	Quiet
 	hits map[entity.ID][]hitNote
 	born map[entity.ID]Reason
+
+	pushes map[entity.ID][]Shove
+}
+
+func (x *listensToAll) Shoving(e, _ *entity.Entity, why Shove, _ float64, push geom.Vec3) (geom.Vec3, bool) {
+	x.pushes[e.ID] = append(x.pushes[e.ID], why)
+	return push, true
 }
 
 func (x *listensToAll) Hurting(e *entity.Entity, h *Hit) bool {
@@ -32,7 +41,7 @@ func (x *listensToAll) Spawning(e *entity.Entity, _ *tick.Level, why Reason) boo
 }
 
 func listens(b *lab) *listensToAll {
-	x := &listensToAll{hits: map[entity.ID][]hitNote{}, born: map[entity.ID]Reason{}}
+	x := &listensToAll{hits: map[entity.ID][]hitNote{}, born: map[entity.ID]Reason{}, pushes: map[entity.ID][]Shove{}}
 	b.env.Listener = x
 	return x
 }
@@ -58,6 +67,8 @@ func TestHitsTellTheirManner(t *testing.T) {
 	equal(t, "Anna hits", b.Attack(p, e), true)
 	equal(t, "a blow", x.first(b, "the blow", e), hitNote{})
 	equal(t, "its sweep", x.first(b, "the sweep", beside), hitNote{manner: Swept})
+	equal(t, "pushes by the blow", slices.Equal(x.pushes[e.ID], []Shove{ShovedByHit}), true)
+	equal(t, "pushes by the sweep", slices.Equal(x.pushes[beside.ID], []Shove{ShovedByHit, ShovedBySweep}), true)
 
 	sick, _ := b.put("cow", 20.5, 64, 0.5)
 	b.afflict(sick, "poison", 0, 30)
@@ -92,7 +103,8 @@ func TestMountsSayWhatTheyAre(t *testing.T) {
 	e, m := b.put("zombie", 0.5, 64, 0.5)
 	b.SetGrowth(e, -childhood)
 	for range 10_000 {
-		if zombieRides(b.Entities, e, m, nil); e.Vehicle != 0 {
+		m.mind.mounts = true
+		if zombieRides(b.Entities, e, m); e.Vehicle != 0 {
 			break
 		}
 	}
@@ -100,4 +112,59 @@ func TestMountsSayWhatTheyAre(t *testing.T) {
 		t.Fatal("it does not get a chicken")
 	}
 	equal(t, "the chicken comes", x.born[e.Vehicle], Mounted)
+}
+
+// launches writes down how beings are pushed.
+type launches struct {
+	Quiet
+	why  []Shove
+	push []geom.Vec3
+}
+
+func (x *launches) Shoving(e, _ *entity.Entity, why Shove, _ float64, push geom.Vec3) (geom.Vec3, bool) {
+	if _, ok := e.Logic.(*Mob).Nature.(*SulfurCube); ok {
+		x.why, x.push = append(x.why, why), append(x.push, push)
+	}
+	return push, true
+}
+
+// TestSweepsLaunchCubes: a cube with a block in it flies because of a sweep, too. Measured on Paper.
+func TestSweepsLaunchCubes(t *testing.T) {
+	for _, v := range []string{"26.3", "26.4.1"} {
+		b, _ := newSpellLab(t, v)
+		b.place(-16, 63, -16, 16, 63, 16, "stone")
+		for _, c := range []struct {
+			yaw  float32
+			push []geom.Vec3
+		}{
+			{0, []geom.Vec3{{X: 0.09764, Y: 0.0576, Z: 0.01633}, {X: 0.07533, Y: 0.0576, Z: 0.06424}}},
+			{20, []geom.Vec3{{X: 0.09146, Y: 0.0576, Z: -0.03789}, {X: 0.08704, Y: 0.0576, Z: 0.04718}}},
+		} {
+			b.env.Listener = Quiet{}
+			p, _ := b.join("Anna", 0.5, 64, 0.5)
+			p.Inventory.Set(p.Held, b.with(b.stack("diamond_sword", 1), "minecraft:enchantments", nbt.NewCompound().Put("minecraft:knockback", int32(2)))) // counts for the victim alone
+			cow, n := b.put("cow", 0.5, 64, 2.5)
+			cube, m := b.put("sulfur_cube", 1.7, 64, 2.5)
+			n.Still, m.Still = true, true
+			b.SetGrowth(cube, 0)
+			b.sulfurSwallows(cube, m, b.stack("stone", 1))
+			b.pass(3)
+			x := &launches{}
+			b.env.Listener = x
+			b.Look(p.Entity, geom.Rot{Yaw: c.yaw})
+			p.swung, p.Fallen, p.Body.OnGround = 100, 0, true
+			equal(t, "Anna hits", b.Attack(p, cow), true)
+			if !slices.Equal(x.why, []Shove{ShovedByHit, ShovedBySweep}) {
+				t.Fatalf("%s: the cube is pushed by %v", v, x.why)
+			}
+			for i, want := range c.push {
+				if got := x.push[i]; between(got, want) > 1e-8 {
+					t.Errorf("%s, yaw %v: push %d is %v, want %v", v, c.yaw, i, got, want)
+				}
+			}
+			for _, e := range []*entity.Entity{cow, cube, p.Entity} {
+				b.exit(e, entity.Discarded)
+			}
+		}
+	}
 }

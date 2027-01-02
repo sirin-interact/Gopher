@@ -100,7 +100,6 @@ func (s *site) assemble(ctx context.Context, _ *server.Server) (*server.Game, er
 	})
 	levels, worlds, players := g.Parts()
 	var far *remote
-	var manager *managed
 	var asked *net.UDPConn
 	return &server.Game{
 		Boot: boot, Levels: levels, Worlds: worlds, Players: players, Lost: g.PluginsLost,
@@ -110,6 +109,11 @@ func (s *site) assemble(ctx context.Context, _ *server.Server) (*server.Game, er
 			}
 			return ""
 		},
+		NoLand: func() {
+			if s.helper != nil {
+				go func() { _ = s.helper.Close() }() // whoever closes the level waits for it
+			}
+		},
 		Listen: func(ctx context.Context) error {
 			if s.chatKeys != nil {
 				s.chatKeys.Await(ctx)
@@ -118,7 +122,7 @@ func (s *site) assemble(ctx context.Context, _ *server.Server) (*server.Game, er
 				return err
 			}
 			s.log.Infof("Players can connect to %s", links.network.Addr())
-			far, asked, manager = s.listenRemote(g.Remote), s.listenQuery(), s.listenManager(g, links.network)
+			far, asked = s.listenRemote(g.Remote), s.listenQuery()
 			return nil
 		},
 		Serve: func(ctx context.Context) error {
@@ -126,10 +130,9 @@ func (s *site) assemble(ctx context.Context, _ *server.Server) (*server.Game, er
 			if far != nil {
 				go far.serve(ctx, s.log)
 			}
-			var last sync.WaitGroup
-			defer last.Wait()
-			if manager != nil {
-				last.Go(func() { manager.serve(ctx, s.log) })
+			if s.manager != nil {
+				go s.manager.Start(ctx, office{g.Office(), s, links.network})
+				context.AfterFunc(ctx, s.manager.stop)
 			}
 			go s.lookForUpdates(ctx)
 			if s.chatKeys != nil {
@@ -155,7 +158,13 @@ type archive struct {
 func (s *site) openFiles() (*archive, error) {
 	c := s.settings
 	dir := levelDir(c)
-	f := &archive{level: store.NewLevel(store.Options{Dir: dir, Data: s.data, New: s.newWorld(dir), Dimensions: addedDimensions(s.data, s.log), Upgrader: s.helper, Links: s.allowed, Log: s.log})}
+	f := &archive{level: store.NewLevel(store.Options{Dir: dir, Data: s.data, New: s.newWorld(dir), Dimensions: addedDimensions(s.data, s.log), Upgrader: s.helper, Links: s.allowed, Log: s.log, Ending: func() bool { return s.server.Stopping() }, Scarce: func() {
+		s.server.Engine().Post(func() {
+			if s.game != nil {
+				s.game.Office().NearlyFull()
+			}
+		})
+	}})}
 	compression, err := anvil.ParseCompression(c.RegionCompression)
 	if err != nil {
 		return nil, err
@@ -243,6 +252,12 @@ func (s *site) openLinks() (l *links, err error) {
 	if l.encoder, err = frame.NewEncoder(level); err != nil {
 		return nil, err
 	}
+	if s.packets != nil {
+		s.packets.ConfigurePlay(s.data.Packets["play.serverbound"], s.data.Packets["play.clientbound"])
+	}
+	index := s.packets.PacketIndex()
+	l.framer.TrackPackets(index)
+	l.encoder.TrackPackets(index)
 	o := s.loginOptions()
 	o.Codec = l.codec
 	door, err := login.New(o)
@@ -257,7 +272,7 @@ func (s *site) openLinks() (l *links, err error) {
 	l.network, err = network.New(network.Options{
 		Login: door, Codec: l.codec, Workers: s.pool.Workers(), Writers: writers, Level: level, Throttle: c.ConnectionThrottle, LoginsPerAddr: cmp.Or(c.LoginsPerIP, -1),
 		PacketRate: rate, PacketInterval: interval, DropPackets: c.PacketLimit.Drop, Rules: s.packetRules(), ProxyProtocol: c.ProxyProtocol, HideAddrs: !c.LogIPs,
-		Throttled: c.Kick.ConnectionThrottle, TooManyPackets: c.PacketLimit.Message, Tunnel: s.tunnel(), Log: s.log,
+		Throttled: c.Kick.ConnectionThrottle, TooManyPackets: c.PacketLimit.Message, Tunnel: s.tunnel(), PacketIndex: index, Log: s.log,
 	})
 	return l, err
 }
@@ -401,7 +416,7 @@ func (s *site) rules(f *archive, c *config.Config, before *cmds.Permissions) (ga
 		Mode: c.Gamemode, ForceMode: c.ForceGamemode, OpLevel: c.OpLevel, FunctionLevel: &c.FunctionLevel,
 		SpawnProtection: c.SpawnProtection, BonusChest: s.line.BonusChest, NoCollisions: !c.PlayerCollisions, QuietConsole: !c.TellConsole, QuietRemote: !c.TellRemote,
 		Permissions: permissions, Aliases: aliases, Namespaces: c.NamespacedCommands, Statistics: c.Save.Stats, VanillaOrders: c.VanillaOrders, SilentOrders: c.SilentCommandBlocks, Enforced: c.EnforceWhitelist, Relist: f.guests.Reload, Keep: s.keeper.Keep,
-		Known: accounts.known, Joined: accounts.joined, Advancements: game.Advancements{Disabled: c.DisabledAdvancements, Strict: c.StrictAdvancements, Unsaved: !c.Save.Advancements},
+		Known: accounts.known, Joined: func(p port.Profile) { accounts.joined(p); s.helper.Expect() }, Advancements: game.Advancements{Disabled: c.DisabledAdvancements, Strict: c.StrictAdvancements, Unsaved: !c.Save.Advancements},
 		PauseAfter: c.PauseWhenEmpty, DoublingPortals: c.Exploits.PortalDuplication, Obituaries: game.Obituaries{Named: c.LogNamedDeaths, Villagers: c.LogVillagerDeaths},
 		Books: container.BookLimit{Page: c.BookPage, Share: c.BookShare, Texts: c.Texts}, Hidden: hiddenItems(c), SharedTime: c.SharedTime, Forced: forcedStats(c), NoEmptyTeams: !c.EmptyTeams, VisitAll: c.VisitorsAnywhere, LuckyLoot: c.LuckyLoot,
 		Ways: cmds.Ways{RidePlayers: c.RidePlayers, AskDimensions: c.AskDimensions, BookSelectors: c.BookSelectors, QuietErrors: !c.ExplainMistakes},

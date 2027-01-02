@@ -6,6 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/command"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -204,19 +205,37 @@ func (b *Blocks) Machine(l *tick.Level, at geom.BlockPos) Machine {
 	return nil
 }
 
-// Power returns what the neighbour at a side gives to a block, or the most of all neighbours without a side. strong counts
-// only what also gets through solid blocks.
+// Power returns the power of a block as Paper tells it to plugins, where only wires have a level and everything else gives all. Without a side it is what
+// the block gets from its neighbours, and strong counts only what also goes through solid blocks. At a side it is what the block itself gives to
+// the neighbour at the other end, or the level of a wire at that side, unless it is strong.
 func (b *Blocks) Power(l *tick.Level, at geom.BlockPos, side geom.Face, strong bool) int {
 	lvl := b.of(l)
-	switch {
-	case side > geom.East && strong:
-		return lvl.charge(at)
-	case side > geom.East:
-		return lvl.supply(at)
-	case strong:
-		return lvl.strong(block.Next(at, side), block.Opposite(side))
+	gets := func(side geom.Face) (power int, wired bool) {
+		p := block.Next(at, side)
+		power, wired = lvl.weak(p, block.Opposite(side)), lvl.kind(lvl.get(p)).is(wire)
+		if power > 0 && !wired {
+			power = fullPower
+		}
+		return power, wired
 	}
-	return lvl.weak(block.Next(at, side), block.Opposite(side))
+	if side > geom.East {
+		if strong {
+			return lvl.charge(at)
+		}
+		most := 0
+		for side := geom.Down; side <= geom.East; side++ {
+			power, _ := gets(side)
+			most = max(most, power)
+		}
+		return most
+	}
+	if power, wired := gets(side); wired && power > 0 && !strong {
+		return power
+	}
+	if lvl.weak(at, block.Opposite(side)) > 0 {
+		return fullPower
+	}
+	return 0
 }
 
 // HoldLid keeps a container open without anybody looking into it, until it is let go. It is false for a block without a lid.
@@ -271,8 +290,23 @@ func (b *Blocks) EditSign(p Player, at geom.BlockPos, front bool) bool {
 	if !l.b.env.Listener.Signing(p, l.place(at, l.get(at)), front, signByPlugin) || l.signAt(at) != d {
 		return true
 	}
-	d.writer = p.Body().ID
+	l.lend(at, p.Body().UUID)
 	p.Open(l.place(at, l.get(at)), Window{Kind: SignText, Front: front})
+	return true
+}
+
+// Writer returns which player may write on a sign now. It is zero when nobody may.
+func (b *Blocks) Writer(l *tick.Level, at geom.BlockPos) entity.UUID { return b.of(l).writer(at) }
+
+// Lend lets a player write on a sign, who still needs its window for that, or nobody when who is zero. It is false where no sign is.
+func (b *Blocks) Lend(l *tick.Level, at geom.BlockPos, who entity.UUID) bool {
+	lvl := b.of(l)
+	if lvl.signAt(at) == nil {
+		return false
+	}
+	if delete(lvl.pens, at); who != (entity.UUID{}) {
+		lvl.lend(at, who)
+	}
 	return true
 }
 

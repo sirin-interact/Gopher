@@ -32,12 +32,14 @@ var _ blocks.Listener = Events{}
 // Numbers of the plugin API.
 const (
 	rightClickBlock = 1
+	physical        = 4
 
 	resultDeny  = 0
 	resultPlay  = 1
 	resultAllow = 2
 
 	nobody = -1
+	none   = 255 // neither a hand nor a side
 )
 
 func hand(off bool) uint8 {
@@ -176,6 +178,33 @@ func (l Events) Using(p blocks.Player, at blocks.Place, c *blocks.Click) (block,
 		return false, false
 	}
 	return e.UseBlock != resultDeny, e.UseItem != resultDeny
+}
+
+func (l Events) Bursting(p blocks.Player, bed blocks.Place, bang bool) bool {
+	why := entities.NotHere
+	if bang {
+		why = entities.BedExplodes
+	}
+	if l.Bus.Wants(event.KindPlayerBedEnter) {
+		e := event.PlayerBedEnter{P: idOf(p.Body()), Bed: bed.Pos, Result: uint8(why), Use: resultPlay}
+		if !l.asks(&e, p.Body()) {
+			return false
+		}
+		if e.Cancelled || e.Use != resultPlay {
+			return false
+		}
+	}
+	if !l.Bus.Wants(event.KindBedFail) {
+		return true
+	}
+	e := event.BedFail{P: idOf(p.Body()), Bed: bed.Pos, Result: uint8(why), Explodes: bang}
+	if !l.asks(&e, p.Body()) || e.Cancelled {
+		return false
+	}
+	if who, ok := p.Body().Logic.(*entities.Player); ok && e.Note != nil {
+		who.Tell(*e.Note, true)
+	}
+	return e.Explodes || !bang
 }
 
 func (l Events) Filling(p blocks.Player, at blocks.Place, clicked geom.BlockPos, side geom.Face, take, off bool, left *item.Stack) bool {
@@ -370,12 +399,25 @@ func (l Events) Touching(by *entity.Entity, at blocks.Place, to registry.State) 
 }
 
 func (l Events) Triggering(by *entity.Entity, at blocks.Place) bool {
+	if _, ok := by.Logic.(*entities.Player); ok {
+		return l.treading(by, at)
+	}
 	if !l.Bus.Wants(event.KindEntityInteract) {
 		return true
 	}
 	e := event.EntityInteract{ID: idOf(by), W: int32(at.Level.Index), Block: at.Pos}
 	l.Bus.Fire(&e)
 	return !e.Cancelled
+}
+
+// treading is Triggering for players.
+func (l Events) treading(by *entity.Entity, at blocks.Place) bool {
+	if !l.Bus.Wants(event.KindPlayerInteract) {
+		return true
+	}
+	e := event.PlayerInteract{P: idOf(by), Action: physical, Hand: none, Block: at.Pos, Face: none, UseBlock: resultAllow, UseItem: resultPlay}
+	l.Bus.Fire(&e)
+	return !e.Cancelled && e.UseBlock != resultDeny
 }
 
 func (l Events) Dispensing(at blocks.Place, onto *entity.Entity, s *item.Stack, speed *geom.Vec3) bool {

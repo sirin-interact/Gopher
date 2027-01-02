@@ -131,13 +131,14 @@ func (t *thought) stride(g gait, d *drift) bool {
 	if weightless, _ := t.e.Meta[t.w.s.known.noGravity].(bool); weightless {
 		gravity = 0
 	}
-	lift := int32(0)
+	lift, soft, full := int32(0), false, gravity
 	if len(m.ailments) > 0 {
-		lift = m.Effect(t.w.s.known.lift)
-		if soft := m.Effect(t.w.s.known.softFall) > 0; soft || lift > 0 {
-			if m.Fallen = 0; soft && b.Vel.Y <= 0 {
-				gravity = min(gravity, softGravity)
-			}
+		lift, soft = m.Effect(t.w.s.known.lift), m.Effect(t.w.s.known.softFall) > 0
+		if soft || lift > 0 {
+			m.Fallen = 0
+		}
+		if soft {
+			gravity = softened(full, b.Vel.Y)
 		}
 	}
 	height := b.Pos.Y
@@ -191,6 +192,9 @@ func (t *thought) stride(g gait, d *drift) bool {
 		if !t.step(d, &traits, g.jump) {
 			return false
 		}
+		if soft { // it may have bounced or hit its head
+			gravity = softened(full, b.Vel.Y)
+		}
 		if lift > 0 {
 			b.Vel.Y += (liftSpeed*float64(lift) - b.Vel.Y) * liftShare
 		} else {
@@ -199,6 +203,14 @@ func (t *thought) stride(g gait, d *drift) bool {
 		b.Vel = overlay(b.Vel, side, up, side)
 	}
 	return true
+}
+
+// softened is the gravity for a being that falls slowly. It counts in full while the being rises.
+func softened(gravity, speed float64) float64 {
+	if speed > 0 {
+		return gravity
+	}
+	return min(gravity, softGravity)
 }
 
 // step moves the body by its speed. A being that touches what it climbs on, or jumps there, gets up.

@@ -14,13 +14,15 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/console/manage"
 	"github.com/sirin-interact/gopher/internal/adapter/network"
 	"github.com/sirin-interact/gopher/internal/app/game"
-	"github.com/sirin-interact/gopher/internal/platform/log"
 )
 
 // managed is the server for programs that speak the management protocol.
 type managed struct {
 	manage.Server
-	listener net.Listener
+	stop  context.CancelFunc
+	done  chan struct{}
+	over  chan struct{} // closed behind the last save
+	saved bool          // by then
 }
 
 const (
@@ -41,8 +43,8 @@ func newSecret() string {
 	return string(b)
 }
 
-// listenManager opens the port, or returns nil. Trouble with it does not end the server.
-func (s *site) listenManager(g *game.Game, players *network.Network) *managed {
+// listenManager opens the port, or returns nil. Trouble with it does not end the server. Clients come before the worlds are there.
+func (s *site) listenManager() *managed {
 	o := s.settings.Management
 	if !o.Enabled {
 		return nil
@@ -63,7 +65,7 @@ func (s *site) listenManager(g *game.Game, players *network.Network) *managed {
 	}
 	m := &managed{Server: manage.Server{
 		Secret: secret, Origins: o.Origins, Warnf: s.log.Warnf, Version: manage.Version{Name: s.data.Version.Name, Protocol: s.data.Version.Protocol},
-		Backend: office{g.Office(), s, players},
+		Heartbeat: o.Heartbeat,
 	}}
 	if o.TLS {
 		if o.Keystore == "" {
@@ -84,7 +86,15 @@ func (s *site) listenManager(g *game.Game, players *network.Network) *managed {
 		scheme = "ws"
 	}
 	s.log.Infof("The management server listens on %s://%s", scheme, l.Addr())
-	m.listener = l
+	ctx, stop := context.WithCancel(context.Background())
+	m.stop, m.done, m.over = stop, make(chan struct{}), make(chan struct{})
+	m.Final = func() bool { <-m.over; return m.saved }
+	go func() {
+		defer close(m.done)
+		if err := m.Serve(ctx, l); err != nil {
+			s.log.Errorf("The management server ended: %v", err)
+		}
+	}()
 	return m
 }
 
@@ -97,9 +107,13 @@ func (s *site) jvmFlag(name string) string {
 	return ""
 }
 
-func (m *managed) serve(ctx context.Context, logger log.Logger) {
-	if err := m.Serve(ctx, m.listener); err != nil {
-		logger.Errorf("The management server ended: %v", err)
+// end tells the clients whether the world is saved, and waits until they know.
+func (m *managed) end(saved bool) {
+	if m != nil {
+		m.saved = saved
+		close(m.over)
+		m.stop()
+		<-m.done
 	}
 }
 

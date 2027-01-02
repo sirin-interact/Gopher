@@ -4,6 +4,8 @@ import (
 	"math"
 
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 )
@@ -83,13 +85,18 @@ func (s *Entities) treads(r *room, e *entity.Entity, what noise.Event) {
 	s.feeling.Noise(r.Level, what, at, e, on)
 }
 
-// drops reports whether an item or an orb comes down.
+// drops reports whether an item, an orb or a minecart beside rails comes down. In water a minecart does so in silence.
 func drops(e *entity.Entity) bool {
-	switch e.Logic.(type) {
+	switch x := e.Logic.(type) {
+	case *Cart:
+		if x.railed || x.wet {
+			return false
+		}
 	case *Item, *Orb:
-		return !e.Body.OnGround && e.Next.OnGround && e.Next.Pos.Y < e.Body.Pos.Y
+	default:
+		return false
 	}
-	return false
+	return e.Next.OnGround && e.Next.Pos.Y < e.Body.Pos.Y
 }
 
 // comesDown is the noise of a landing: since 26.4 one bounces on slime, beds and shelf mushrooms, unless one sneaks.
@@ -102,6 +109,32 @@ func (s *Entities) comesDown(r *room, e *entity.Entity) noise.Event {
 		}
 	}
 	return noise.HitGround
+}
+
+// resounds reports whether one hears who bounces on a block: shelf mushrooms only, no slime and no beds.
+func (s *Entities) resounds(r *room, at geom.BlockPos) bool {
+	on, _ := r.Blocks.Get(at)
+	return s.data.BlockOf(on).Class == "ShelfMushroomBlock"
+}
+
+func (s *Entities) bounceLater(r *room, e *entity.Entity, at geom.BlockPos, dst []tick.Intent) []tick.Intent {
+	if _, silent := e.Logic.(*Item); silent {
+		return dst
+	}
+	return append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) { s.bounceHeard(r, at) }})
+}
+
+func (s *Entities) bounceHeard(r *room, at geom.BlockPos) {
+	s.soundExcept(r.Level, block.Middle(at), "minecraft:block.shelf_mushroom.bounce", sourceBlocks, 1, 1, nil)
+}
+
+const leastDrop = 2 * 0.08 * 0.98 // blocks: who falls no farther is not yet faster than gravity alone makes it, and stays down
+
+// springs lets one hear a player bounce that has fallen some blocks. Its client does not tell how fast it is.
+func (s *Entities) springs(r *room, e *entity.Entity, fallen float64) {
+	if at := trodden(e.Body.Pos); fallen > leastDrop && !e.Flag(s.known.flags, flagSneaking) && s.resounds(r, at) {
+		s.bounceHeard(r, at)
+	}
 }
 
 // trodden is the block that somebody stands on.

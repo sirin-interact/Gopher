@@ -128,6 +128,7 @@ var list = []block{
 	{name: "short_grass", class: "TallGrassBlock", flags: registry.Replaceable},
 	{name: "oak_leaves", class: "LeavesBlock", flags: registry.Solid, shape: fixed(cube)},
 	{name: "obsidian", class: "Block", flags: solid, shape: fixed(cube)},
+	{name: "moving_piston", class: "MovingPistonBlock"},
 	{name: "composter", class: "ComposterBlock", flags: registry.Solid, shape: fixed(cube)},
 	{
 		name: "oak_door", class: "DoorBlock", props: []registry.Property{words("open", "true", "false")}, shape: func(v values) []geom.AABB {
@@ -333,6 +334,7 @@ func addBlocks(d *registry.Data) {
 	tag(d, "fluid", "lava", "lava")
 	tag(d, "block", "fences", "oak_fence")
 	tag(d, "block", "walls", "cobblestone_wall")
+	tag(d, "block", "suppresses_bounce") // what is known since 26.2
 	tag(d, "block", "climbable", "ladder", "scaffolding")
 	tag(d, "block", "leaves", "oak_leaves")
 	tag(d, "block", "animals_spawnable_on", "grass_block")
@@ -387,6 +389,7 @@ func addDamage(d *registry.Data) {
 	tag(d, kind, "is_drowning", "drown")
 	tag(d, kind, "bypasses_armor", "on_fire", "in_wall", "drown", "starve", "fall", "out_of_world", "generic_kill", "stalagmite", "magic", "indirect_magic", "wither", "generic")
 	tag(d, kind, "bypasses_resistance", "out_of_world", "generic_kill")
+	tag(d, kind, "always_most_significant_fall", "out_of_world")
 	tag(d, kind, "bypasses_effects", "starve")
 	tag(d, kind, "bypasses_invulnerability", "out_of_world", "generic_kill")
 	tag(d, kind, "bypasses_cooldown", "generic_kill")

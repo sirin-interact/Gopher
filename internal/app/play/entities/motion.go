@@ -29,6 +29,7 @@ type worker struct {
 	lucid  lucid
 	paths  *path.Finder
 	who    path.Walker
+	tolls  path.Costs // of a being for which somebody else decides
 	now    thought
 	guards []geom.Vec3 // players who keep what is in the region at hand awake
 	near   []human     // players around that region
@@ -42,6 +43,8 @@ type worker struct {
 	said   sayings        // what holds in all of that region
 	tired  [][Herds]int32 // that wanted to wake up in this tick, by level index
 	bumped bool           // a vehicle has a collision to report after the workers finish
+	sprung bool           // the being at hand has bounced on the shelf mushroom at spring
+	spring geom.BlockPos
 
 	places []places.Place   // that somebody looks at
 	blocks world.BlockIndex // chests and bells
@@ -131,7 +134,10 @@ func (m motion) part(w *worker, r *room, list []*entity.Entity, from int, dst []
 		}
 		before := len(dst)
 		if a, ok := e.Logic.(actor); ok && !e.Still {
-			dst = a.act(w, e, dst)
+			w.sprung = false
+			if dst = a.act(w, e, dst); w.sprung {
+				dst = m.s.bounceLater(r, e, w.spring, dst)
+			}
 			// Neither metadata field is set on most living beings.
 			fields := &m.s.known
 			if int(fields.arrows) < len(e.Meta) && e.Meta[fields.arrows] != nil ||
@@ -321,7 +327,11 @@ func (w *worker) travel(b *entity.Body, d *drift, t *entity.Traits) (entity.Cont
 
 // travelBy is travel for a way that differs from the speed.
 func (w *worker) travelBy(b *entity.Body, way geom.Vec3, d *drift, t *entity.Traits) (entity.Contact, bool) {
-	return d.travel(w.space, b, way, t)
+	c, ok := d.travel(w.space, b, way, t)
+	if c.Sprung && w.s.resounds(w.room, c.Spring) {
+		w.sprung, w.spring = true, c.Spring
+	}
+	return c, ok
 }
 
 func (d *drift) travel(sp *entity.Space, b *entity.Body, way geom.Vec3, t *entity.Traits) (entity.Contact, bool) {
@@ -372,7 +382,7 @@ func (w *worker) harm(e *entity.Entity, d *drift, im *entity.Immersion, f *felt,
 	d.grip = f.grip
 	if f.noticed {
 		l, id := w.room.Level, e.ID
-		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) { s.isInside(l, id) }})
+		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) { s.weighsOn(l, id) }})
 	}
 	if f.strung {
 		dst = append(dst, w.flies(e, geom.Vec3{X: e.Next.Pos.X - e.Body.Pos.X, Z: e.Next.Pos.Z - e.Body.Pos.Z}))

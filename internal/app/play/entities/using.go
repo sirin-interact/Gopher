@@ -31,6 +31,7 @@ const (
 	blowsHorn
 	brushes
 	empties // a bundle
+	shows   // what is not used for longer than a moment, when a plugin wants that
 )
 
 // using is the item that a player uses at the moment.
@@ -41,14 +42,14 @@ type using struct {
 	ticks int32
 	lasts int32
 	ready int32 // ticks until a shield protects
-	wound int   // sounds of a crossbow so far
 }
 
 const (
 	otherHand = 2 // bit of the flags of all beings, next to usesItem
 
-	crossbow key.Key = "minecraft:crossbow"
-	trident  key.Key = "minecraft:trident"
+	crossbow  key.Key = "minecraft:crossbow"
+	trident   key.Key = "minecraft:trident"
+	brushItem key.Key = "minecraft:brush"
 
 	noShield = "#minecraft:bypasses_shield"
 
@@ -100,12 +101,15 @@ func (s *Entities) startUse(p *Player, slot int, off bool, st item.Stack) (begun
 			return s.shootCrossbow(p, off, st), false
 		}
 		_, found := s.ammunition(p, st)
-		return (found || p.Abilities.Instabuild) && s.begin(p, using{what: loadsCrossbow, off: off, st: st, lasts: forEver}), false
+		if !found && !p.Abilities.Instabuild {
+			return false, false
+		}
+		s.strained = [2]bool{}
+		return s.begin(p, using{what: loadsCrossbow, off: off, st: st, lasts: forEver}), false
 	case name == trident:
 		return s.begin(p, using{what: aimsTrident, off: off, st: st, lasts: forEver}), false
 	case s.part(st, shieldPart) != nil:
-		raised := decimal(s.compoundPart(st, shieldPart), "block_delay_seconds", 0) * perSecond
-		return s.begin(p, using{what: holdsShield, off: off, st: st, lasts: forEver, ready: int32(min(raised, float64(forEver)))}), false
+		return s.begin(p, using{what: holdsShield, off: off, st: st, lasts: forEver, ready: s.raised(st)}), false
 	case name == "minecraft:spyglass":
 		return s.begin(p, using{what: looksThrough, off: off, st: st, lasts: spyglass}), true
 	case s.urge(p, slot, st):
@@ -150,6 +154,11 @@ func (s *Entities) startUse(p *Player, slot int, off bool, st item.Stack) (begun
 	}
 	done := s.putOn(p, slot, st) || s.launchBoat(p, off, st)
 	return done, done
+}
+
+// raised returns the ticks until a shield protects.
+func (s *Entities) raised(st item.Stack) int32 {
+	return int32(min(decimal(s.compoundPart(st, shieldPart), "block_delay_seconds", 0)*perSecond, float64(forEver)))
 }
 
 // tally counts that a player has used an item.
@@ -258,14 +267,17 @@ func (s *Entities) tickUsing(p *Player) {
 	}
 	u.st = now
 	s.env.Feats.Tell(p.Entity, feat.Feat{Kind: "minecraft:using_item", Item: u.st})
-	if u.ticks++; u.what == consumes && u.ticks > int32(float64(u.lasts)*quietShare) && u.ticks%chewEvery == 0 {
-		s.chew(p, u.st)
+	switch {
+	case u.what == consumes && chewsAt(u.ticks, u.lasts):
+		s.chew(p.Entity, u.st)
+	case u.what == loadsCrossbow:
+		if s.winds(p, u); u.what == idle {
+			return
+		}
 	}
+	u.ticks++
 	if u.what == holdsSpear {
 		s.charge(p, u.st, u.ticks)
-	}
-	if u.what == loadsCrossbow {
-		s.winds(p, u)
 	}
 	if u.what == empties && u.ticks > shakeAfter && u.ticks%shakeEvery == 0 {
 		s.shakeOut(p, u.off)
@@ -275,7 +287,7 @@ func (s *Entities) tickUsing(p *Player) {
 		s.StopUsing(p)
 		return
 	}
-	if u.ticks < u.lasts {
+	if u.ticks != u.lasts {
 		return
 	}
 	if u.what == consumes {
@@ -294,7 +306,7 @@ func (s *Entities) consume(p *Player, off bool, st item.Stack) bool {
 			return false
 		}
 	}
-	u := using{what: consumes, off: off, st: st, lasts: int32(decimal(s.compoundPart(st, consumablePart), "consume_seconds", usualMeal) * perSecond)}
+	u := using{what: consumes, off: off, st: st, lasts: s.mealtime(st)}
 	s.begin(p, u)
 	if u.lasts <= 0 {
 		s.finishMeal(p)
@@ -302,8 +314,17 @@ func (s *Entities) consume(p *Player, off bool, st item.Stack) bool {
 	return true
 }
 
+func (s *Entities) mealtime(st item.Stack) int32 {
+	return int32(decimal(s.compoundPart(st, consumablePart), "consume_seconds", usualMeal) * perSecond)
+}
+
+// chewsAt reports whether others hear a bite after so many ticks of a meal. The last one comes with its end.
+func chewsAt(ticks, lasts int32) bool {
+	return ticks > int32(float64(lasts)*quietShare) && ticks%chewEvery == 0
+}
+
 // chew lets others hear a bite or a sip.
-func (s *Entities) chew(p *Player, st item.Stack) {
+func (s *Entities) chew(e *entity.Entity, st item.Stack) {
 	name, drinks := s.soundOfMeal(st)
 	volume, pitch := float32(0.5), s.voice()
 	if drinks {
@@ -311,22 +332,24 @@ func (s *Entities) chew(p *Player, st item.Stack) {
 	} else if s.rand.IntN(2) == 0 {
 		volume = 1
 	}
-	s.play(p.Entity, name, volume, pitch, false)
+	s.play(e, name, volume, pitch, false)
 }
 
-// swallow is heard at the end of food only. From 26.4 on those who eat are not told.
-func (s *Entities) swallow(p *Player, st item.Stack) {
-	if quiet, _ := p.Meta[s.known.silent].(bool); quiet {
+// swallow is heard at the end of food only. From 26.4 on players who eat are not told.
+func (s *Entities) swallow(e *entity.Entity, st item.Stack) {
+	if s.isSilent(e) {
 		return
 	}
 	var except *entity.Entity
 	name, _ := s.soundOfMeal(st)
 	source := sourceNeutral
 	if s.data.Version.Data > version263 {
-		source, except = sourcePlayers, p.Entity
+		source, except = s.sourceOf(e), e
 	}
-	s.soundExcept(s.Level(p.Entity), p.Body.Pos, name, source, 1, 1+(s.rand.Float32()-s.rand.Float32())*0.4, except)
-	s.soundExcept(s.Level(p.Entity), p.Body.Pos, "minecraft:entity.player.burp", sourcePlayers, 0.5, s.gulp(), except)
+	s.soundExcept(s.Level(e), e.Body.Pos, name, source, 1, 1+(s.rand.Float32()-s.rand.Float32())*0.4, except)
+	if isPlayer(e) {
+		s.soundExcept(s.Level(e), e.Body.Pos, "minecraft:entity.player.burp", sourcePlayers, 0.5, s.gulp(), except)
+	}
 }
 
 func (s *Entities) gulp() float32 { return s.rand.Float32()*0.1 + 0.9 }
@@ -361,11 +384,12 @@ func (s *Entities) finishMeal(p *Player) {
 	if st.Count <= 0 || st.Item != u.st.Item {
 		return
 	}
-	eaten := st.WithCount(1)
+	eaten := st
 	var instead *item.Stack
 	if !s.env.Listener.Consuming(p, &eaten, u.off, &instead) || !alive(p.Entity) || p.Dead() || p.Inventory.Get(slot) != st {
 		return
 	}
+	s.chew(p.Entity, eaten)
 	p.send(&out.EntityStatus{ID: int32(p.ID), Code: s.known.eaten})
 	s.tally(p, eaten)
 	if st = p.Inventory.Get(slot); p.gone() || st.Count <= 0 || st.Item != u.st.Item { // plugins hear of the statistics
@@ -388,20 +412,31 @@ func (s *Entities) finishMeal(p *Player) {
 		}
 	}
 	s.coolDown(p, st)
-	if way, _ := s.compoundPart(eaten, consumablePart).String("animation"); way == "drink" {
-		s.noise(p.Entity, noise.Drink)
-	} else {
-		s.noise(p.Entity, noise.Eat)
-	}
+	s.hearsMeal(p.Entity, eaten)
 	s.digestMeal(p, eaten)
 }
 
-// digestMeal lets what somebody has consumed work.
+func (s *Entities) hearsMeal(e *entity.Entity, st item.Stack) {
+	if _, drinks := s.soundOfMeal(st); drinks {
+		s.noise(e, noise.Drink)
+	} else {
+		s.noise(e, noise.Eat)
+	}
+}
+
+// digestMeal lets what a player has consumed work.
 func (s *Entities) digestMeal(p *Player, st item.Stack) {
 	if food := s.compoundPart(st, foodPart); food != nil {
+		p.Meal = st
 		s.Feed(p, number(food, "nutrition", 0), float32(decimal(food, "saturation", 0)))
-		s.swallow(p, st)
+		p.Meal = item.Stack{}
+		s.swallow(p.Entity, st)
 	}
+	s.digests(p.Entity, st)
+}
+
+// digests is digestMeal for somebody who is never hungry.
+func (s *Entities) digests(e *entity.Entity, st item.Stack) {
 	list, _ := s.potionIn(st, 1)
 	stew, _ := s.part(st, stewPart).(*nbt.List)
 	for c := range compounds(stew) {
@@ -418,8 +453,8 @@ func (s *Entities) digestMeal(p *Player, st item.Stack) {
 	case "minecraft:milk_bucket":
 		why = ByMilk
 	}
-	s.drink(p.Entity, list, why)
-	s.workOf(p.Entity, first(s.compoundPart(st, consumablePart).List("on_consume_effects")), why)
+	s.drink(e, list, why)
+	s.workOf(e, first(s.compoundPart(st, consumablePart).List("on_consume_effects")), why)
 }
 
 // workOf carries out what a component says about effects on whoever has consumed it.
@@ -632,28 +667,30 @@ const (
 
 // winds lets everybody hear how a crossbow is drawn, and loads it as soon as that is done.
 func (s *Entities) winds(p *Player, u *using) {
-	if s.loaded(u.st) {
-		return
-	}
-	part := float32(u.ticks) / float32(max(s.loadTime(u.st), 1))
-	if part >= 1 {
+	total := max(s.loadTime(u.st), 1)
+	s.strain(p.Entity, u.st, u.ticks, total)
+	if u.ticks >= total && !s.loaded(u.st) {
 		s.load(p, u.off, u.st)
-		return
 	}
-	if part >= windStart && u.wound == 0 || part >= windMiddle && u.wound == 1 {
-		s.creaks(p.Entity, u.st, u.wound)
-		u.wound++
+}
+
+// strain is heard at the start and in the middle of drawing a crossbow. Measured: all who draw one share what has been heard.
+func (s *Entities) strain(e *entity.Entity, st item.Stack, gone, total int32) {
+	for n, share := range [...]float32{windStart, windMiddle} {
+		if gone := float32(gone); gone < windStart*float32(total) {
+			s.strained[n] = false
+		} else if gone >= share*float32(total) && !s.strained[n] {
+			s.strained[n] = true
+			s.creaks(e, st, n)
+		}
 	}
 }
 
 // creaks is the sound of a crossbow that somebody begins to draw, or has half drawn when n is 1.
 func (s *Entities) creaks(e *entity.Entity, st item.Stack, n int) {
-	sound := [...]key.Key{"minecraft:item.crossbow.loading_start", "minecraft:item.crossbow.loading_middle"}[n]
-	if own, ok := s.env.Spells.Voice(loot.CrossbowStart+loot.Voice(n), st); ok {
-		sound = s.data.Reg[sounds].Key(own)
-	}
-	if quiet, _ := e.Meta[s.known.silent].(bool); sound != "" && !quiet {
-		s.sound(s.Level(e), e.Body.Pos, sound, sourcePlayers, 0.5, 1)
+	sound := s.ownVoice(loot.CrossbowStart+loot.Voice(n), st, [...]key.Key{"minecraft:item.crossbow.loading_start", "minecraft:item.crossbow.loading_middle"}[n])
+	if sound.Name != "" && !s.isSilent(e) {
+		s.tone(s.Level(e), e.Body.Pos, sound, sourcePlayers, 0.5, 1, nil)
 	}
 }
 
@@ -694,11 +731,23 @@ func (s *Entities) countsNot(arrow item.Stack) (item.Stack, bool) {
 
 // clicks is the sound of a crossbow that is loaded.
 func (s *Entities) clicks(e *entity.Entity, st item.Stack) {
-	sound := key.Key("minecraft:item.crossbow.loading_end")
-	if own, ok := s.env.Spells.Voice(loot.CrossbowEnd, st); ok {
-		sound = s.data.Reg[sounds].Key(own)
+	sound, pitch := s.ownVoice(loot.CrossbowEnd, st, "minecraft:item.crossbow.loading_end"), 1/(s.rand.Float32()*0.5+1)+0.2
+	if sound.Name != "" && !s.isSilent(e) {
+		s.tone(s.Level(e), e.Body.Pos, sound, s.sourceOf(e), 1, pitch, nil)
 	}
-	s.play(e, sound, 1, 1/(s.rand.Float32()*0.5+1)+0.2, true)
+}
+
+// ownVoice is the sound that an enchantment gives to an item, or else the usual one.
+func (s *Entities) ownVoice(v loot.Voice, st item.Stack, usual key.Key) loot.Tone {
+	if own, ok := s.env.Spells.Voice(v, st); ok {
+		return own
+	}
+	return loot.Tone{Name: usual}
+}
+
+func (s *Entities) isSilent(e *entity.Entity) bool {
+	silent, _ := e.Meta[s.known.silent].(bool)
+	return silent
 }
 
 // withPart returns a stack with another component.
@@ -947,7 +996,7 @@ func (s *Entities) UseOn(p *Player, off bool, at geom.BlockPos, side geom.Face, 
 		}
 		return s.Hatch(r.Level, &price{p, slot, st}, st, s.nestIn(r.Level, at, s.inside(st), firm && side == geom.Up), Hatched) != nil
 	}
-	if s.isItem(st, "minecraft:brush") {
+	if s.isItem(st, brushItem) {
 		return p.using.what == idle && s.begin(p, using{what: brushes, off: off, st: st, lasts: brushing})
 	}
 	if s.isItem(st, "minecraft:lead") {

@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -107,6 +108,38 @@ func TestOnlySomeProjectilesSmash(t *testing.T) {
 			s.expect(at, "air")
 		})
 	}
+}
+
+// A comparator reads a shelf only at its back, also through a block.
+func TestComparatorsReadShelvesAtTheBack(t *testing.T) {
+	whereKnown(t, "minecraft:oak_shelf", func(t *testing.T, s *scene) {
+		at, names := p3(0, 1, 0), [...]string{geom.North: "north", geom.South: "south", geom.West: "west", geom.East: "east"}
+		for _, facing := range block.Sides {
+			s.put(at, "oak_shelf[facing="+names[facing]+"]")
+			s.stock(at, 0, "stone", 1)
+			s.stock(at, 2, "stone", 1)
+			for _, side := range block.Sides {
+				want := 0
+				if side == block.Opposite(facing) {
+					want = 5
+				}
+				beside, behind := block.Next(at, side), block.Far(at, side, 2)
+				look := "comparator[facing=" + names[block.Opposite(side)] + "]"
+				s.put(beside, look)
+				if n, _ := s.l.measuredInput(beside, s.l.get(beside)); n != want {
+					t.Errorf("a shelf that faces %s gives %d to the %s, not %d", names[facing], n, names[side], want)
+				}
+				s.put(beside, "stone")
+				s.put(behind, look)
+				if n, _ := s.l.measuredInput(behind, s.l.get(behind)); n != want {
+					t.Errorf("a shelf that faces %s gives %d through the stone to the %s, not %d", names[facing], n, names[side], want)
+				}
+				for _, p := range []pos{behind, beside} {
+					s.put(p, "air")
+				}
+			}
+		}
+	})
 }
 
 func TestShelves(t *testing.T) {
@@ -389,6 +422,64 @@ func TestConduits(t *testing.T) {
 		s.run(conduitEvery)
 		if len(s.crowd.ailing) != 1 {
 			t.Error("a frame of 15 blocks is enough")
+		}
+	})
+}
+
+// Measured with the command for block data in two versions.
+func TestNamesInBlockData(t *testing.T) {
+	c := func(pairs ...any) *nbt.Compound {
+		c := nbt.NewCompound()
+		for i := 0; i < len(pairs); i += 2 {
+			c.Put(pairs[i].(string), pairs[i+1])
+		}
+		return c
+	}
+	list := func(x ...any) *nbt.List { return nbt.NewList(nbt.CompoundKind, x...) }
+	whereKnown(t, "minecraft:trial_spawner", func(t *testing.T, s *scene) {
+		at := p3(0, 1, 0)
+		for _, x := range []struct {
+			block     string
+			set, want *nbt.Compound
+		}{
+			{"barrel", c("LootTable", "chests/igloo_chest"), c("LootTable", "minecraft:chests/igloo_chest")},
+			{"hopper", c("LootTable", "x:y"), c("LootTable", "x:y")},
+			{"dispenser", c("LootTable", "A b"), c()},
+			{"skeleton_skull", c("note_block_sound", "block.stone.break"), c("note_block_sound", "minecraft:block.stone.break")},
+			{"beacon", c("primary_effect", "speed", "secondary_effect", "regeneration"), c("primary_effect", "minecraft:speed", "secondary_effect", "minecraft:regeneration")},
+			{
+				"spawner", c("SpawnData", c("entity", c("id", "pig", "Passengers", list(c("id", "cow"))), "equipment", c("loot_table", "equipment/trial_chamber"))),
+				c("SpawnData", c("entity", c("id", "minecraft:pig", "Passengers", list(c("id", "cow"))), "equipment", c("loot_table", "minecraft:equipment/trial_chamber"))),
+			},
+			{"spawner", c("SpawnData", c("entity", c("id", "Pig"))), c("SpawnData", c("entity", c()))},
+			{"spawner", c("SpawnPotentials", list(c("weight", int32(1), "data", c("entity", c("id", "pig"))))), c("SpawnPotentials", list(c("weight", int32(1), "data", c("entity", c("id", "minecraft:pig")))))},
+			{"trial_spawner", c("normal_config", "trial_chamber/breeze/normal"), c("normal_config", "minecraft:trial_chamber/breeze/normal")},
+			{
+				"trial_spawner", c("normal_config", c("loot_tables_to_eject", list(c("data", "chests/igloo_chest", "weight", int32(1))))),
+				c("normal_config", c("loot_tables_to_eject", list(c("data", "minecraft:chests/igloo_chest", "weight", int32(1))))),
+			},
+			{"vault", c("config", c("loot_table", "chests/igloo_chest")), c("config", c("loot_table", "minecraft:chests/igloo_chest"))},
+			{"white_banner", c("patterns", list(c("pattern", "creeper", "color", "red"))), c("patterns", list(c("pattern", "minecraft:creeper", "color", "red")))},
+		} {
+			if s.data.ID("minecraft:block", key.MC(x.block)) == registry.None {
+				continue // of the facts made by hand
+			}
+			s.put(at, "air")
+			s.put(at, x.block)
+			before := x.set.Clone()
+			s.b.SetEntityData(s.l.Level, at, x.set)
+			saved := s.b.EntityData(s.l.Level, at)
+			for name, want := range x.want.All() {
+				if got, _ := saved.Get(name); !nbt.Equal(got, want) {
+					t.Errorf("%s: %s is %v, want %v", x.block, name, got, want)
+				}
+			}
+			if x.want.Len() == 0 && saved.Has("LootTable") {
+				t.Errorf("%s: %v", x.block, saved)
+			}
+			if !nbt.Equal(before, x.set) {
+				t.Errorf("%s: the data of the command have changed", x.block)
+			}
 		}
 	})
 }

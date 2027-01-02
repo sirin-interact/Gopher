@@ -48,6 +48,8 @@ type Env struct {
 	Log      Logger
 	// Active tells in which loaded chunks blocks tick. Nil stands for all of them. Workers call it too.
 	Active func(*tick.Level, geom.ChunkPos) bool
+	// Works is the same for what needs no entities and no luck: scheduled ticks, block events and block entities. Nil stands for Active.
+	Works func(*tick.Level, geom.ChunkPos) bool
 	// Regions appends the regions that have such chunks, so that nobody has to go through all of them. It may be nil.
 	Regions func(*tick.Level, []tick.RegionKey) []tick.RegionKey
 	// Settings returns what the owner has decided about a level. Nil stands for the usual settings everywhere.
@@ -112,10 +114,15 @@ type Audience interface {
 type Beings interface {
 	Hearts
 	Describe(*entity.Entity) Being
+	// PlayerOf returns a player as blocks see it, or nil for everybody else.
+	PlayerOf(*entity.Entity) Player
 	// ShotMayGrief reports whether a shot may change blocks. What a mob has shot may only do so under a rule. It is not for mobs themselves.
 	ShotMayGrief(*entity.Entity) bool
 	// Spawn makes a new entity of a kind with its own logic. It returns nil when that failed.
 	Spawn(l *tick.Level, kind registry.ID, at, speed geom.Vec3, logic any) *entity.Entity
+	// Fall makes a block that leaves its place an entity. Plugins see it while they are asked whether the block may become to. leave takes the block away then, before they are
+	// asked whether the entity may appear. So the block is gone when they only refuse that. It returns nil when nothing falls.
+	Fall(at Place, kind registry.ID, to registry.State, logic any, leave func()) *entity.Entity
 	// Hatch lets an animal or monster appear. why is a reason in the words of the plugin API. It fails when a plugin objects.
 	Hatch(l *tick.Level, kind key.Key, at geom.Vec3, why string) bool
 	// Build is Hatch for a being that is made of blocks, also of those that have to be empty.
@@ -148,8 +155,8 @@ type Beings interface {
 	// Hurt takes the name of a damage type. by is nil when no being is to blame.
 	// by is who is to blame, direct what has hit. Both may be nil.
 	Hurt(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity)
-	// Blow is Hurt by an explosion. It reports whether the explosion may push e.
-	Blow(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity) bool
+	// Blow is Hurt by an explosion. It reports whether the explosion may push e. from is where a block burst, or nil.
+	Blow(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity, from *geom.Vec3) bool
 	// Scald is what the lava in a block does to whoever gets into it.
 	Scald(e *entity.Entity, block geom.BlockPos)
 	// Afflict gives a being a status effect. Level counts from 0. The cause is one in the words of the plugin API.
@@ -206,7 +213,7 @@ type Beings interface {
 	OrderIn(l *tick.Level, in geom.AABB) (int32, bool)
 	Cargo(*entity.Entity) Inventory
 	// Blasted shows an explosion to the players near. by is what exploded, nil for a block, and pushed what that did to the speed of everybody.
-	Blasted(l *tick.Level, m *out.Explosion, by *entity.Entity, pushed map[entity.ID]geom.Vec3)
+	Blasted(l *tick.Level, m *out.Burst, by *entity.Entity, pushed map[entity.ID]geom.Vec3)
 	Keen
 	Wildlife
 }
@@ -239,6 +246,7 @@ type Being struct {
 	Creative bool    // plays in creative mode
 	Flies    bool    // does so in the air, where no explosion pushes it
 	Noisy    bool    // sculk hears it
+	Soft     bool    // it is an item of wool, of which sculk feels only the weight
 	Firm     float64 // share of the push of an explosion it resists
 	Hangs    bool    // on a block, where an explosion in water does nothing to it
 }
@@ -287,7 +295,7 @@ type Items interface {
 type Transform struct {
 	*registry.Transform // without Changes
 	// Becomes returns what comes to the place of a block. It is false when the next Transform counts.
-	Becomes func(l *tick.Level, at geom.BlockPos) (registry.State, bool)
+	Becomes func(b *Blocks, l *tick.Level, at geom.BlockPos) (registry.State, bool)
 }
 
 // Spoils decides what broken blocks leave behind.
@@ -337,6 +345,9 @@ type Blocks struct {
 	kinds             []kind       // by block
 	rates             []blockRates // by state
 	tags              tags
+	spawnFluids       []bool // by fluid: frogs lay on it
+	caneFluids        []bool // cane stands beside it
+	bubbleFluids      []bool // bubbles rise in it
 	known             known
 	portals           *world.BlockSet
 	says              attributes
@@ -344,7 +355,7 @@ type Blocks struct {
 	deed              deed
 	noises            noise.IDs       // game events
 	audible, stealthy []bool          // game events that sensors hear, and those that sneaking avoids
-	alarming          []bool          // game events that wardens hear
+	alarming, shrill  []bool          // game events that wardens and shriekers hear
 	echoes            [15]registry.ID // of amethyst, by frequency
 	sounds            sounds
 	levels            []*level // by level index
@@ -363,7 +374,6 @@ type Blocks struct {
 	buds                 [4]state  // of amethyst, the smallest first
 	meadow               []state   // flowers that sprout from bone meal
 	tips                 block.Set // of vines and kelp
-	soaks                block.Set // soil that water turns into mud
 	webs                 block.Set
 	enders               block.Set // ender chests
 	unsung               block.Set // blocks that count items put into them in their own way
@@ -384,7 +394,9 @@ type Blocks struct {
 	turn     []entity.ID // buffer
 	picks    []picks     // random ticks found by each worker
 	picked   []picked    // the chunks of all of them, in order
-	hot      Frequent    // events somebody waits for
+	survey   survey
+	hot      Frequent             // events somebody waits for
+	spurned  map[footing]struct{} // whom listeners have refused in this tick
 	messages messages
 	drops    []item.Stack // buffer
 	reached  []uint64     // buffer
@@ -420,22 +432,24 @@ func New(env Env) (*Blocks, error) {
 	b.portals = world.NewBlockSet(b.data, func(b *registry.Block, _ registry.ID) bool { return b.Key == "minecraft:nether_portal" })
 	b.findAttributes()
 	b.findTags()
-	b.learnRates()
 	b.findSounds()
 	b.learnNoises()
 	b.learnKinds()
+	b.learnRates()
 	b.learnTransforms()
 	b.learnReactions()
 	b.learnSignals()
 	return b, nil
 }
 
-// These values depend on the state and tags alone. Both fire and crops
-// ask for them throughout a neighbourhood for every random or scheduled tick.
+// Neighbourhood searches ask for these values repeatedly. They change
+// only when the block definitions or their tags change.
 type blockRates struct {
 	ignite, burn uint8
 	soil         uint8
+	distance     uint8 // leaves to the nearest log
 	air          bool
+	dam          bool // neither liquid can flow into this dry block
 }
 
 func (b *Blocks) learnRates() {
@@ -444,6 +458,15 @@ func (b *Blocks) learnRates() {
 	for i := range b.rates {
 		s, r := state(i), &b.rates[i]
 		r.air = t.Any(s, registry.Air)
+		r.dam = t.Liquid(s) == block.Dry && !t.In(s, b.tags.Washes)
+		switch {
+		case t.In(s, b.tags.StopsLeafDecay):
+			r.distance = 0
+		case b.kinds[t.Block(s)].is(leaves):
+			r.distance = uint8(t.Get(s, block.Distance))
+		default:
+			r.distance = farFromLog
+		}
 		if !t.Is(s, block.Waterlogged) {
 			info := &b.data.Blocks[t.Block(s)]
 			r.ignite, r.burn = info.IgniteOdds, info.BurnOdds
@@ -466,6 +489,7 @@ func (b *Blocks) Barren(now bool) (before bool) {
 
 // Renew follows the tags as they are now. No worker may be at work.
 func (b *Blocks) Renew() {
+	b.survey.clear()
 	b.shapes.Renew()
 	b.findTags()
 	b.learnRates()
@@ -480,8 +504,10 @@ func (b *Blocks) Renew() {
 // AddLevel makes blocks of l live. The engine must know the level already.
 func (b *Blocks) AddLevel(l *tick.Level, w *world.World) {
 	lvl := &level{Level: l, b: b, world: w, space: b.shapes.Space(l.Blocks), ends: entity.NoBorder, announced: map[blockEvent]struct{}{}, burnouts: map[pos]*burnout{}, ears: map[geom.ChunkPos][]*ear{}}
-	lvl.space.Beings, _ = l.Ents.(*entity.Index)
-	lvl.ticks, lvl.tickBlock, lvl.tickFluid, lvl.findLying = lvl.active, lvl.runBlock, lvl.runFluid, lvl.addLying
+	if lvl.space.Beings, _ = l.Ents.(*entity.Index); lvl.space.Beings != nil {
+		lvl.space.Beings.Moving = lvl.appendMoving
+	}
+	lvl.ticks, lvl.tickBlock, lvl.tickFluid, lvl.findLying = lvl.works, lvl.runBlock, lvl.runFluid, lvl.addLying
 	lvl.findVisitor = lvl.meet
 	lvl.space.Border, lvl.clock = &lvl.ends, lvl.timeOf
 	w.Heed(lvl.mindful())
@@ -520,18 +546,19 @@ type Engine interface {
 // Install adds the systems of the package to the engine, which has the given number of workers.
 func (b *Blocks) Install(e Engine, workers int) {
 	b.picks = make([]picks, workers)
+	b.survey.flows = make([]flow, min(workers, maxSearches))
 	e.AddSerial(system{"listeners", func(*tick.Tick) { b.hot = b.env.Listener.Wants() }})
 	e.AddSerial(system{"borders", func(*tick.Tick) { b.each((*level).findEnds) }})
-	e.AddSerial(tick.Resting(system{"block ticks", b.runBlockTicks}))
-	e.AddSerial(tick.Resting(system{"fluid ticks", b.runFluidTicks}))
+	e.AddSerial(surveyed{system{"block ticks", b.runBlockTicks}, b, perLevel((*level).surveyBlocks)})
+	e.AddSerial(surveyed{system{"fluid ticks", b.runFluidTicks}, b, perLevel((*level).surveyFluids)})
 	e.AddSerial(system{"digging", b.advanceDigging})
 	e.AddSerial(system{"structures", b.runLays})
 	e.AddParallel(tick.RandomTicks, tick.RestingWorkers(randomTicks{b}))
-	e.AddCommit(tick.RandomTicks, tick.Resting(system{"random ticks", b.runRandomTicks}))
-	e.AddCommit(tick.BlockEvents, tick.Resting(system{"block events", b.runBlockEvents}))
+	e.AddCommit(tick.RandomTicks, surveyed{system{"random ticks", b.runRandomTicks}, b, (*Blocks).surveyPlants})
+	e.AddCommit(tick.BlockEvents, surveyed{system{"block events", b.runBlockEvents}, b, perLevel((*level).surveyPistons)})
 	e.AddCommit(tick.Entities, tick.Resting(system{"falling blocks", b.runBodies}))
-	e.AddCommit(tick.BlockEntities, tick.Resting(system{"block entities", b.runBlockEntities}))
-	e.AddCommit(tick.BlockEntities, tick.Resting(system{"vibrations", b.runVibrations}))
+	e.AddCommit(tick.BlockEntities, surveyed{system{"block entities", b.runBlockEntities}, b, perLevel((*level).surveyEntities)})
+	e.AddCommit(tick.BlockEntities, surveyed{system{"vibrations", b.runVibrations}, b, perLevel((*level).surveyCharges)})
 }
 
 type system struct {
@@ -544,6 +571,13 @@ func (s system) Run(t *tick.Tick) { s.run(t) }
 
 func (b *Blocks) active(l *tick.Level, p geom.ChunkPos) bool {
 	return b.env.Active == nil || b.env.Active(l, p)
+}
+
+func (b *Blocks) works(l *tick.Level, p geom.ChunkPos) bool {
+	if b.env.Works == nil {
+		return b.active(l, p)
+	}
+	return b.env.Works(l, p)
 }
 
 // each calls f with every level the package knows.

@@ -12,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -59,15 +60,19 @@ type Living struct {
 	blamedAt int32
 	hurtBy   entity.UUID // who hurt it last, also by accident
 	hurtAt   int32
+	hearsay  bool        // hurtBy is from a file, and the other one may come later
+	slayer   entity.UUID // the last player who hurt it, or whose wolf did
+	slainAt  int32
 	clung    cling    // what it might fall from
 	cushion  *cushion // after a push by a wind charge, or a hit with a mace
 	dropped  drop     // the fall of a mob whose damage is on its way
 	fight    *fight
-	leaving  bool   // while the listener hears of its death
-	life     int32  // grows whenever a player comes back to life
-	hisses   uint64 // tick from which on flames on it are heard again when they go out
-	scared   int32  // age until which it runs from what hurt it
-	afoot    uint64 // from which on vessels take it along again after it has got off one, by the clock that stands still with the world
+	leaving  bool      // while the listener hears of its death
+	life     int32     // grows whenever a player comes back to life
+	hisses   uint64    // tick from which on flames on it are heard again when they go out
+	scared   int32     // age until which it runs from what hurt it
+	handles  *handling // what a plugin lets it use
+	afoot    uint64    // from which on vessels take it along again after it has got off one, by the clock that stands still with the world
 }
 
 type being interface{ living() *Living }
@@ -154,7 +159,7 @@ func (s *Entities) SetAbsorption(e *entity.Entity, v float32) {
 // Heal gives health back to a being that is not dead.
 func (s *Entities) Heal(e *entity.Entity, amount float32, why Heal) {
 	l := LivingOf(e)
-	if l == nil || l.Dead() || l.Health >= float32(l.Value(s.known.maxHealth)) {
+	if l == nil || !alive(e) || l.Dead() || l.Health >= float32(l.Value(s.known.maxHealth)) {
 		return
 	}
 	if s.env.Listener.Healing(e, &amount, why) && alive(e) && !l.Dead() {
@@ -247,8 +252,7 @@ func (s *Entities) culprit(e *entity.Entity, l *Living) *entity.Entity {
 }
 
 func (s *Entities) feet(e *entity.Entity, l *Living) entity.Stance {
-	snow, lava := walksOn(e)
-	return entity.Stance{By: e, Fallen: l.Fallen, Sinks: e.Flag(s.known.flags, flagSneaking), Snow: snow || s.lightFooted(l.Gear[Feet]), Lava: lava}
+	return entity.Stance{By: e, Fallen: l.Fallen, Sinks: e.Flag(s.known.flags, flagSneaking), Snow: s.Treads(e) || s.lightFooted(l.Gear[Feet]), Lava: skims(e)}
 }
 
 // lightFooted reports whether boots carry over powder snow.
@@ -293,7 +297,7 @@ func (s *Entities) endure(r *room, e *entity.Entity, l *Living, ghost bool) {
 		s.flame(e, false)
 		return
 	}
-	if s.stifled(r.space, &e.Body, eye) {
+	if p, ok := e.Logic.(*Player); !(ok && p.sleeps) && s.stifled(r.space, &e.Body, eye) {
 		s.Hurt(e, s.Damage(inWall), 1)
 	}
 	if s.in(r, e) {
@@ -316,7 +320,7 @@ func (s *Entities) stifled(sp *entity.Space, b *entity.Body, eye float32) bool {
 	box.Max.Y += wallMargin
 	for p := range cellsIn(box).all() {
 		state, ok := sp.Blocks.Get(p)
-		if ok && s.data.States[state].Flags&registry.Suffocates != 0 && sp.Touches(box, p) {
+		if ok && s.chokes[state] && sp.Touches(box, p) {
 			return true
 		}
 	}
@@ -531,13 +535,16 @@ func (s *Entities) show(e *entity.Entity, m out.Message) {
 func (s *Entities) voice() float32 { return (s.rand.Float32()-s.rand.Float32())*0.2 + 1 }
 
 func (s *Entities) cry(e *entity.Entity, damage registry.ID) {
-	s.call(e, "hurt")
+	silent := s.rules(damageTypes, "minecraft:no_hurt_sound", damage)
+	if !silent {
+		s.call(e, "hurt")
+	}
 	if m, ok := e.Logic.(*Mob); ok && m.kind != nil {
 		if m.mind.quiet = -m.kind.calls; m.kind.cries != nil {
 			m.kind.cries(s, e, m)
 		}
 	}
-	if _, ok := e.Logic.(*Player); ok {
+	if _, ok := e.Logic.(*Player); ok && !silent {
 		name := key.Key("minecraft:entity.player.hurt")
 		if more := s.hurtOf(damage).sound; more != "" {
 			name = more
@@ -635,9 +642,24 @@ func (s *Entities) sound(l *tick.Level, at geom.Vec3, name key.Key, source uint8
 }
 
 func (s *Entities) soundExcept(l *tick.Level, at geom.Vec3, name key.Key, source uint8, volume, pitch float32, except *entity.Entity) {
-	s.env.Audience.Near(l, at, soundReach*float64(max(volume, 1)), except, &out.Sound{
-		ID: s.data.ID(sounds, name), Name: name, Range: -1, Source: source, At: at, Entity: -1, Volume: volume, Pitch: pitch, Seed: s.rand.Int64(),
-	})
+	s.tone(l, at, loot.Tone{Name: name}, source, volume, pitch, except)
+}
+
+// tone is soundExcept for a sound that may have a range of its own.
+func (s *Entities) tone(l *tick.Level, at geom.Vec3, x loot.Tone, source uint8, volume, pitch float32, except *entity.Entity) {
+	m, reach := s.toneOf(x, source, volume, pitch)
+	m.At, m.Entity = at, -1
+	s.env.Audience.Near(l, at, reach, except, m)
+}
+
+// toneOf returns a sound without its place, and how far it is heard.
+func (s *Entities) toneOf(x loot.Tone, source uint8, volume, pitch float32) (m *out.Sound, reach float64) {
+	m = &out.Sound{ID: s.data.ID(sounds, x.Name), Name: x.Name, Range: -1, Source: source, Volume: volume, Pitch: pitch, Seed: s.rand.Int64()}
+	if x.Range > 0 {
+		m.ID, m.Range = registry.None, x.Range
+		return m, float64(x.Range)
+	}
+	return m, soundReach * float64(max(volume, 1))
 }
 
 // call lets a mob make one of its sounds.

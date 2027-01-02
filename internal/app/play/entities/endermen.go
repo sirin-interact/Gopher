@@ -5,7 +5,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
-	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
 const (
@@ -21,7 +20,7 @@ const (
 func altersEnderman(s *Entities, k *species) {
 	k.hunts = append(k.hunts, hunts(3, "Endermite", nil))
 	k.recoils, k.sound, k.unmoved = endermanEscapes, endermanSounds, true
-	stubborn := len(s.data.TagsOf(blocks)[endermanShuns]) == 0
+	stubborn := !s.data.Knows(blocks, endermanShuns)
 	if stubborn {
 		k.dodges = endermanInVehicle
 	}
@@ -150,13 +149,14 @@ func endermanSounds(m *Mob, sound string) (name key.Key, volume, pitch float32) 
 	return key.Key("minecraft:entity.enderman." + sound), m.kind.loud, 1
 }
 
-// contents is what the block it carries gives to an axe that is gentle to it.
+// contents is what the block it carries gives to an axe, that usually is gentle to it.
 func (x *Enderman) contents(s *Entities, e *entity.Entity) []item.Stack {
 	table := s.data.BlockOf(x.Carries).Loot
 	if x.Carries == 0 || table == "" || s.env.Loot == nil || !s.rule(s.Level(e), "minecraft:mob_drops") {
 		return nil
 	}
-	c := s.context(e, Occasion{Tool: s.with(s.one("minecraft:diamond_axe"), "minecraft:enchantments", nbt.NewCompound().Put("minecraft:silk_touch", int32(1)))})
+	axe := s.imbue(ofEnderman, s.one("minecraft:diamond_axe"), s.Harshness(s.Level(e), blockAt(e.Body.Pos)))
+	c := s.context(e, Occasion{Tool: axe})
 	state := x.Carries
 	c.State = &state
 	drops, err := s.env.Loot.Roll(nil, table, c)

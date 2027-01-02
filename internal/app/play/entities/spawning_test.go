@@ -143,25 +143,31 @@ func TestBeingsAppearEverywhere(t *testing.T) {
 			break
 		}
 	}
-	if all < 65*fills || most <= 70 || most > 70+overfull {
+	if all < 65*fills || most != 70 {
 		t.Errorf("%d monsters at most and %d in %d fillings with a limit of 70", most, all, fills)
 	}
 }
 
-func TestLimitsGoWithTheLandThatRuns(t *testing.T) {
-	for _, c := range []struct{ loaded, runs, want int32 }{
-		{12, 12, 70},            // 289 chunks
-		{12, 5, 70 * 121 / 289}, // a simulation distance of 5
-		{8, 7, 70 * 256 / 289},  // chunks at the edge of the loaded land need their neighbors to run
-		{12, -1, 0},
+func TestLimitsGoWithTheLandAroundPlayers(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		reach int32
+		runs  int32
+		away  float64 // the other player
+		want  int64
+	}{
+		{"one place", spawnReach, 12, 0, 70}, // 289 chunks
+		{"3 chunks apart", spawnReach, 12, 48, 70 * 17 * 20 / 289},
+		{"a short range", 4, 12, 0, 70},
+		{"a short simulation distance", 5, 5, 0, 70},
 	} {
-		b, _ := newRealLab(t, c.loaded)
+		b, _ := newRealLab(t, 12)
+		b.rooms[0].set.Shared, b.rooms[0].set.SpawnReach = true, c.reach
 		b.join("Anna", 8.5, 64, 8.5)
-		b.env.Active = func(_ *tick.Level, p geom.ChunkPos) bool {
-			return max(abs(p.X), abs(p.Z)) <= c.runs && p.X < c.loaded-1 && p.Z < c.loaded-1
-		}
+		b.join("Bela", 8.5+c.away, 64, 8.5)
+		b.env.Active = func(_ *tick.Level, p geom.ChunkPos) bool { return max(abs(p.X), abs(p.Z)) <= c.runs }
 		b.appearFor(1)
-		equal(t, fmt.Sprintf("limit with %d chunks loaded and %d at work", c.loaded, c.runs), b.rooms[0].limit(int(b.data.Entities[b.Types.ID("minecraft:zombie")].Category)), int64(c.want))
+		equal(t, c.name, b.rooms[0].limit(int(b.data.Entities[b.Types.ID("minecraft:zombie")].Category)), c.want)
 	}
 }
 
@@ -249,6 +255,51 @@ func TestNobodyStartsAboveTheGround(t *testing.T) {
 	equal(t, "some begin on the ground itself", from(geom.ChunkPos{X: 3}) > 0, true)
 }
 
+// flatNight is an open plain at midnight, so low that a chunk finds the ground at once, with a player in the middle.
+func flatNight(t *testing.T) *lab {
+	b := newWild(t, oldBiome, &testSky{darkness: night})
+	b.place(-192, -62, -192, 191, -62, 191, "stone")
+	b.light(-64)
+	b.join("Anna", 8.5, -61, 8.5)
+	return b
+}
+
+func TestGroupsStayInTheLandThatRuns(t *testing.T) {
+	b := flatNight(t)
+	const runs = 4
+	b.env.Active = func(_ *tick.Level, p geom.ChunkPos) bool { return max(abs(p.X), abs(p.Z)) <= runs }
+	edge := 0
+	for i := range 100 {
+		b.appearFrom(i*spawnTurns, spawnTurns)
+		for _, e := range slices.Concat(b.of("zombie"), b.of("spider")) {
+			switch p := entity.ChunkAt(e.Body.Pos); max(abs(p.X), abs(p.Z)) {
+			case runs:
+				edge++
+			case runs + 1, runs + 2:
+				t.Fatalf("one appeared in the chunk %v, which stands still", p)
+			}
+			b.exit(e, entity.Discarded)
+		}
+	}
+	equal(t, "some appear at the edge", edge > 0, true)
+}
+
+func TestSpawningGoesOnAtOnce(t *testing.T) {
+	b := flatNight(t)
+	monsters := func() []*entity.Entity { return slices.Concat(b.of("zombie"), b.of("spider")) }
+	b.appearFor(400)
+	equal(t, "the land is full", len(monsters()) >= 65, true)
+	b.rules.off["minecraft:spawn_mobs"] = true
+	for _, e := range monsters() {
+		b.exit(e, entity.Discarded)
+	}
+	b.appearFrom(400, 2)
+	equal(t, "monsters while nothing may appear", len(monsters()), 0)
+	delete(b.rules.off, "minecraft:spawn_mobs")
+	b.appearFrom(402, 1)
+	equal(t, "monsters in the next tick", len(monsters()) > 0, true)
+}
+
 func TestHarmfulBlocksKeepBeingsAway(t *testing.T) {
 	everyVersion(t, func(t *testing.T, b *lab) {
 		for block, safe := range map[string][]string{
@@ -274,7 +325,7 @@ func TestCapsBelongToPlayers(t *testing.T) {
 	p, _ := b.join("Anna", 0.5, 64, 0.5)
 	b.join("Bela", 3.5, 64, 0.5)
 	b.appearFor(1600)
-	if n, _ := b.crowds(p); n > 70+overfull {
+	if n, _ := b.crowds(p); n != 70 {
 		t.Errorf("two players in one place have %d monsters", n)
 	}
 	for _, e := range append(b.of("zombie"), b.of("spider")...) {
@@ -284,21 +335,10 @@ func TestCapsBelongToPlayers(t *testing.T) {
 	b.Move(b.Players()[0].Entity, Place{Level: b.level, Pos: geom.Vec3{X: -170, Y: 64, Z: 0.5}})
 	b.Move(q.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 170, Y: 64, Z: 0.5}})
 	b.appearFor(2400)
-	// The land ends close behind them, so there is room for 82 in all.
 	all, n := b.crowds(p)
-	const least = 82 - 70 - overfull
-	if _, m := b.crowds(q); n < least || n > 70+overfull || m < least || m > 70+overfull || all > 82+overfull {
-		t.Errorf("%d and %d monsters around two players, and %d in all", n, m, all)
+	if _, m := b.crowds(q); n != 70 || m != 70 || all != 140 {
+		t.Errorf("%d and %d monsters around two players far from each other, and %d in all", n, m, all)
 	}
-	r, group := b.rooms[0], b.data.Entities[b.Types.ID("minecraft:zombie")].Category
-	b.count(r)
-	for i := range r.census.at {
-		r.census.at[i][group] = 70
-	}
-	r.census.total[group] = 0
-	equal(t, "room around a player who has enough", b.allows(r, group, geom.ChunkPos{X: 10}), false)
-	// A group that begins around a player may stray into a chunk that is in reach of nobody.
-	equal(t, "room beyond the reach of all players", b.allows(r, group, geom.ChunkPos{X: 0, Z: 0}), true)
 	b.Leave(q)
 	b.Leave(b.Players()[0])
 	b.appearFor(4)
@@ -308,12 +348,13 @@ func TestCapsBelongToPlayers(t *testing.T) {
 func TestCensusCountsForEverybodyAround(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 1))
 	chunk := func() geom.ChunkPos { return geom.ChunkPos{X: r.Int32N(80) - 40, Z: r.Int32N(80) - 40} }
-	for range 50 {
-		c := census{reach: spawnReach}
+	for round := range 50 {
+		shared, reach := round%2 == 0, 1+r.Int32N(12)
+		c := census{shared: shared, reach: spawnReach, wide: max(reach, spawnReach)}
 		for range r.IntN(40) {
 			home := chunk()
 			at := geom.Vec3{X: float64(home.X<<4) + 16*r.Float64(), Z: float64(home.Z<<4) + 16*r.Float64()}
-			c.homes = append(c.homes, flock{home: home, box: geom.AABB{Min: at, Max: at}})
+			c.homes = append(c.homes, flock{home: home, box: geom.AABB{Min: at, Max: at}, runs: reach})
 			c.at = append(c.at, make([]int32, 2))
 		}
 		slices.SortFunc(c.homes, func(a, b flock) int { return byPlace(a.home, b.home) })
@@ -333,7 +374,11 @@ func TestCensusCountsForEverybodyAround(t *testing.T) {
 				c.addAll(p)
 			}
 			for i, f := range c.homes {
-				if math.Hypot(float64(p.X*16+8)-f.box.Min.X, float64(p.Z*16+8)-f.box.Min.Z) < 128 {
+				near := math.Hypot(float64(p.X*16+8)-f.box.Min.X, float64(p.Z*16+8)-f.box.Min.Z) < 128
+				if !shared {
+					near = abs(p.X-f.home.X) <= reach && abs(p.Z-f.home.Z) <= reach
+				}
+				if near {
 					want[i] += many
 				}
 			}
@@ -644,5 +689,60 @@ func BenchmarkSpawning(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+// TestDimensionsAndTimelinesDecideWhoAppears has the datapack that the official 26.3 and 26.4.1 were asked with.
+func TestDimensionsAndTimelinesDecideWhoAppears(t *testing.T) {
+	const costs = `"spawn_costs": {"minecraft:%s": {"charge": 1, "energy_budget": 0.5}}`
+	monsters := func(kinds ...string) string {
+		for i, k := range kinds {
+			kinds[i] = `{"type": "minecraft:` + k + `", "count": 1, "weight": 10}`
+		}
+		return `"spawns_by_category": {"monster": [` + strings.Join(kinds, ",") + `]}`
+	}
+	overlay := func(said string) string { return `{"modifier": "overlay", "argument": {` + said + `}}` }
+	const sheep = `"spawns_by_category": {"creature": [{"type": "minecraft:sheep", "count": 1, "weight": 10}]}`
+	for what, c := range map[string]struct {
+		plains string
+		want   [4]string // at 1000, 15000, 17000 and 19000
+		dear   bool      // a creeper has its price
+	}{
+		"nothing":            {"", [4]string{"zombie", "spider", "zombie", ""}, true},
+		"other monsters":     {overlay(monsters("creeper")), [4]string{"creeper", "spider", "creeper", ""}, true},
+		"no monsters":        {overlay(monsters()), [4]string{"", "spider", "", ""}, true},
+		"only sheep":         {overlay(sheep), [4]string{"zombie", "spider", "zombie", ""}, true},
+		"another price":      {overlay(sheep + "," + fmt.Sprintf(costs, "spider")), [4]string{"zombie", "spider", "zombie", ""}, true},
+		"all anew":           {"{" + monsters("creeper", "slime") + "}", [4]string{"creeper slime", "spider", "creeper slime", ""}, false},
+		"all anew by a word": {`{"modifier": "override", "argument": {` + sheep + `}}`, [4]string{"", "spider", "", ""}, false},
+	} {
+		sky := &testSky{}
+		b := newLab(t, func(e *Env) { e.Sky = sky })
+		files := map[string]string{
+			"data/minecraft/dimension_type/overworld.json": `{"timelines": ["test:hours"], "attributes": {"` + spawnsAttribute + `": ` + overlay(monsters("zombie")+","+fmt.Sprintf(costs, "creeper")) + `}}`,
+			"data/test/timeline/hours.json": `{"period_ticks": 24000, "tracks": {"` + spawnsAttribute + `": {"modifier": "overlay", "keyframes": [
+				{"ticks": 0, "value": {}}, {"ticks": 14000, "value": {` + monsters("spider") + `}}, {"ticks": 16000, "value": {` + sheep + `}}, {"ticks": 18000, "value": {` + monsters() + `}}]}}}`,
+		}
+		if c.plains != "" {
+			files["data/minecraft/worldgen/biome/plains.json"] = `{"attributes": {"` + spawnsAttribute + `": ` + c.plains + `}}`
+		}
+		b.data.Files = func(path string) ([]byte, bool) { text, ok := files[path]; return []byte(text), ok }
+		b.findAttributes()
+		if err := b.readHabitats(); err != nil {
+			t.Fatal(err)
+		}
+		for i, now := range []int64{1000, 15000, 17000, 24000 + 19000} {
+			sky.day = now
+			b.look(b.rooms[0])
+			h := b.habitat(b.rooms[0], geom.BlockPos{Y: 64})
+			var kinds []string
+			for _, x := range h.spawns[0] {
+				kinds = append(kinds, strings.TrimPrefix(string(b.Types.Info(x.kind).Key), "minecraft:"))
+			}
+			equal(t, fmt.Sprintf("%s: monsters at %d", what, now), strings.Join(kinds, " "), c.want[i])
+			_, dear := h.costs[b.Types.ID("minecraft:creeper")]
+			equal(t, what+": creepers have a price", dear, c.dear)
+		}
+		equal(t, "lists made for the hours", len(b.seasons), 4)
 	}
 }

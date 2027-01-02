@@ -457,6 +457,33 @@ func TestChangedDistances(t *testing.T) {
 	}
 }
 
+// TestChunksThatRunForOnePlayer: a plugin may change how many do, the client may not.
+func TestChunksThatRunForOnePlayer(t *testing.T) {
+	r := newRig(t, nil)
+	c := r.ready("Steve")
+	for _, x := range []struct {
+		what  string
+		do    func()
+		alive int32
+	}{
+		{"as in the level", func() {}, 0},
+		{"a client that wants to see less", func() { c.push(in.Settings{ViewDistance: 2}) }, 0},
+		{"a plugin that keeps more alive than the level shows", func() { c.SetSimulation(6) }, 4},
+		{"a plugin that lets the player see more, too", func() { c.SetView(8) }, 6},
+		{"a plugin that only lets the player see less", func() { c.SetSimulation(0); c.SetView(3) }, 3},
+		{"new settings for all", func() { r.Change(func(s *Settings) { s.Simulation = 2 }) }, 2},
+		{"as in the level again", func() { c.SetView(0) }, 0},
+	} {
+		x.do()
+		if r.step(); r.tickets.alive != x.alive {
+			t.Errorf("%s: %d chunks, want %d", x.what, r.tickets.alive, x.alive)
+		}
+		if x.alive != 0 && c.Runs() != x.alive {
+			t.Errorf("%s: %d chunks run, want %d", x.what, c.Runs(), x.alive)
+		}
+	}
+}
+
 func TestSettingsReachTheOthersOncePerTick(t *testing.T) {
 	r := newRig(t, nil)
 	a, b := r.ready("A"), r.ready("B")
@@ -1165,7 +1192,7 @@ func (g *gated) Save(ctx context.Context, id [16]byte, data *nbt.Compound) error
 }
 
 func TestSeveralFilesAreWrittenAtOnce(t *testing.T) {
-	const players = 3 * savesAtOnce
+	const players = savesInRush + 2*savesAtOnce
 	store := &gated{begun: make(chan [16]byte, players+1), open: make(chan struct{})}
 	s := newSaver(store, &testLog{})
 	for id := range byte(players) {
@@ -1175,14 +1202,24 @@ func TestSeveralFilesAreWrittenAtOnce(t *testing.T) {
 	for range savesAtOnce {
 		busy = <-store.begun
 	}
+	noMore := func() {
+		t.Helper()
+		select {
+		case id := <-store.begun:
+			t.Fatalf("%x is written too early", id)
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	noMore()
 	s.put(busy, nbt.NewCompound().Put("n", int32(2)))
 	done := make(chan error, 1)
 	s.flush(func(err error) { done <- err })
-	select {
-	case id := <-store.begun:
-		t.Fatalf("%x is written too early", id)
-	case <-time.After(20 * time.Millisecond):
+	for range savesInRush - savesAtOnce {
+		if id := <-store.begun; id == busy {
+			t.Fatalf("%x is written twice at once", id)
+		}
 	}
+	noMore()
 	close(store.open)
 	if err := <-done; err != nil {
 		t.Fatal(err)

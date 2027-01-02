@@ -55,8 +55,30 @@ public final class Region {
     }
 
     /** Asks the core for the packets of players. Only once per process. */
-    public PacketPort openPackets() throws IOException {
-        return new PacketPort(this, doors.open(Layout.PACKET_CHANNEL));
+    public PacketPort[] openPackets(int count) throws IOException {
+        if (count < 1 || count > Layout.THREADS) {
+            throw new IllegalArgumentException("invalid packet lane count " + count);
+        }
+        PacketPort[] ports = new PacketPort[count];
+        INTS.setVolatile(memory, (long) Layout.OFF_PACKET_LANES, count);
+        try {
+            for (int i = 0; i < count; i++) {
+                int channel = Layout.PACKET_CHANNEL + i;
+                ports[i] = new PacketPort(this, doors.open(channel), channel);
+            }
+            return ports;
+        } catch (IOException failure) {
+            for (PacketPort port : ports) {
+                if (port != null) {
+                    try {
+                        port.close();
+                    } catch (IOException e) {
+                        failure.addSuppressed(e);
+                    }
+                }
+            }
+            throw failure;
+        }
     }
 
     void worlds(SharedWorlds worlds) {

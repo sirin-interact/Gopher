@@ -222,6 +222,40 @@ func compareColumns(t *testing.T, from string, want, got *world.Column) {
 	}
 }
 
+func TestScheduledOrderSurvivesSave(t *testing.T) {
+	for _, v := range versions {
+		f := newFixture(t, v, nil)
+		w := world.New(f.dim)
+		c := f.dim.NewColumn(geom.ChunkPos{})
+		w.Time = 1000
+		must(t, w.Add(c))
+		for i := range int32(96) {
+			p := geom.BlockPos{X: i & 15, Y: i / 16}
+			w.BlockTicks.Schedule(p, 1, (i*7)%5, int8(i%3-1))
+			w.FluidTicks.Schedule(p, 1, (i*3)%7, int8(i%3-1))
+		}
+		f.save(t, c)
+		readOrder := func(q *world.TickQueue) (order []world.ScheduledTick) {
+			q.Run(100, func(*world.Column) bool { return true }, func(s world.ScheduledTick) {
+				s.Seq = 0 // rebuilt on load from the order in the file
+				order = append(order, s)
+			})
+			return order
+		}
+		w.Time += 10
+		blocks, fluids := readOrder(&w.BlockTicks), readOrder(&w.FluidTicks)
+		w.Remove(c.Pos)
+		loaded, _ := f.load(t, c.Pos)
+		w.Time -= 10
+		must(t, w.Add(loaded))
+		w.Time += 10
+		if len(blocks) != 96 || len(fluids) != 96 || !slices.Equal(blocks, readOrder(&w.BlockTicks)) || !slices.Equal(fluids, readOrder(&w.FluidTicks)) {
+			t.Fatalf("version %d changed tick order", v)
+		}
+		w.Remove(loaded.Pos)
+	}
+}
+
 func TestPalettesHaveTheExactWidth(t *testing.T) {
 	for _, version := range versions {
 		f := newFixture(t, version, nil)
@@ -878,6 +912,49 @@ func TestFailedSaveCanBeRepeated(t *testing.T) {
 	got, entities := f.load(t, c.Pos)
 	if got.Get(0, 0, 0) != 5 || len(entities) != 1 {
 		t.Error("the chunk is not on disk")
+	}
+}
+
+func TestBrokenImageAmongMany(t *testing.T) {
+	f := newFixture(t, 5141, nil)
+	var images []*world.Image
+	for x := range int32(20) {
+		c := f.dim.NewColumn(geom.ChunkPos{X: x})
+		c.Set(0, 0, 0, 5)
+		images = append(images, f.Freeze(c, nil))
+	}
+	images[7].Data = images[7].Data[:8]
+	if err := f.Save(background, images); err == nil || !strings.Contains(err.Error(), "panic") {
+		t.Fatalf("error %v", err)
+	}
+	for x := range int32(20) {
+		if there := f.tree(t, regionDir, geom.ChunkPos{X: x}) != nil; there != (x != 7) {
+			t.Errorf("chunk %d: on the disk %v", x, there)
+		}
+	}
+}
+
+// TestAlmostFullDisk has chunks that all change again and again.
+func TestAlmostFullDisk(t *testing.T) {
+	const chunks = 200
+	for name, c := range map[string]struct {
+		free  int64
+		grows int // sectors for what is written before its old place is free
+	}{"almost full": {scarce - 1, fewChunks}, "with room": {scarce, batch}} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, 5141, nil)
+			f.free = func(string) (int64, error) { return c.free, nil }
+			for range 3 {
+				var images []*world.Image
+				for i := range chunks {
+					images = append(images, f.Freeze(f.dim.NewColumn(geom.ChunkPos{X: int32(i % 32), Z: int32(i / 32)}), nil))
+				}
+				must(t, f.Save(background, images))
+			}
+			if n := len(f.disk.files[f.region(f.dim.Key, regionDir, geom.ChunkPos{}).name()]) / sector; n > tables+chunks+c.grows {
+				t.Errorf("the file has %d sectors, want at most %d", n, tables+chunks+c.grows)
+			}
+		})
 	}
 }
 

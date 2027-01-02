@@ -208,6 +208,7 @@ func (s *Entities) Enter(e *entity.Entity, l *tick.Level) error {
 	}
 	s.admit(e, l)
 	s.seat(e, 0)
+	s.landed(e)
 	return nil
 }
 
@@ -249,11 +250,8 @@ func savedTurn(c *nbt.Compound) (geom.Rot, bool) {
 
 // readText returns a text in the short form that files have, or nil for what is none.
 func readText(v any) *text.Text {
-	switch saved, ok := item.Text(v); {
-	case ok:
+	if saved, ok := item.Tidied(v); ok {
 		return &text.Text{Value: saved}
-	case item.Foreign(v):
-		return &text.Text{Value: v}
 	}
 	return nil
 }
@@ -385,7 +383,8 @@ func (s *Entities) SavePlayer(p *Player) *nbt.Compound {
 	c.Put("DataVersion", s.data.Version.Data).Put("Dimension", string(p.Dim))
 	c.Put("Health", p.Health).Put("AbsorptionAmount", p.Absorption).Put("DeathTime", short(p.DeadFor)).Put("HurtTime", p.hurtTime())
 	c.Put("Air", short(p.Air)).Put("Fire", short(p.Fire)).Put("fall_distance", p.Fallen).PutBool("Invulnerable", p.Invulnerable)
-	c.PutBool("FallFlying", p.Flag(s.known.flags, flagGliding))
+	c.PutBool("FallFlying", p.Flag(s.known.flags, flagGliding)).Put("SleepTimer", short(p.sleepTimer()))
+	s.saveWronged(p.Entity, &p.Living, c)
 	s.saveEffects(&p.Living, c)
 	c.Put("attributes", p.Attributes.save()).Put("Score", p.Score).Put("SelectedItemSlot", int32(p.Held))
 	p.Food.save(c)
@@ -414,6 +413,7 @@ func (s *Entities) SavePlayer(p *Player) *nbt.Compound {
 	if h := p.Home; h != nil {
 		c.Put("respawn", h.save().Put("yaw", h.Rot.Yaw).Put("pitch", h.Rot.Pitch).PutBool("forced", h.Forced))
 	}
+	s.addUsual(p.Entity, c)
 	return c
 }
 
@@ -429,6 +429,7 @@ func (s *Entities) LoadPlayer(p *Player, c *nbt.Compound) (at Place) {
 	p.SetFlag(s.known.flags, flagGliding, gliding)
 	p.Air, p.Fire, p.DeadFor = brief(c, "Air", fullAir), brief(c, "Fire", -playerFirePause), brief(c, "DeathTime", 0)
 	p.Fallen = decimal(c, "fall_distance", 0)
+	loadWronged(p.Entity, &p.Living, c)
 	p.Score, p.Held = number(c, "Score", 0), min(max(int(number(c, "SelectedItemSlot", 0)), 0), hotbarSlots-1)
 	p.SetInt(s.known.score, p.Score)
 	p.Food.load(c)

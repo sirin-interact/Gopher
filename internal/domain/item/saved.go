@@ -116,5 +116,23 @@ func (c *Catalog) Exact(t registry.ID, v any) any {
 			return x
 		}
 	}
+	switch c.Name(componentRegistry, t) {
+	case "minecraft:custom_name", "minecraft:item_name":
+		if x, ok := Tidied(v); ok {
+			return x
+		}
+	case "minecraft:lore":
+		lines := make([]any, max(Length(v), 0))
+		for i := range lines {
+			x, ok := Tidied(Element(v, i))
+			if !ok {
+				return v
+			}
+			lines[i] = x
+		}
+		if len(lines) > 0 {
+			return Pack(lines)
+		}
+	}
 	return v
 }

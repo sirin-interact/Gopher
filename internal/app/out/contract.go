@@ -629,6 +629,7 @@ type (
 		List []Detail
 	}
 	ClearChat struct{ base } // only while the client is being configured
+	LowDisk   struct{ base } // a notice in the corner of the screen
 	// Rules are the values of the game rules by name, for a screen of operators.
 	Rules struct {
 		base

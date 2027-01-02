@@ -62,6 +62,7 @@ type Furnace struct {
 	speed        float32
 	boost        float64             // how much faster it cooks because of a plugin
 	input        item.Stack          // what done counts for
+	match        *recipe.Cooking     // for input at the current book revision
 	owed         map[key.Key]int32   // results without experience so far, by recipe
 	idle         uint64              // revision of the slots with which nothing can happen
 	retry        bool                // the fuel does not burn, but it may do so later
@@ -90,15 +91,20 @@ func (f *Furnace) Burning() bool { return f.lit > 0 }
 // Tick cooks for one tick and reports whether there was anything to do.
 func (f *Furnace) Tick() bool {
 	if rev := f.book.Rev(); f.recipes != rev {
-		f.recipes, f.idle = rev, 0
+		f.recipes, f.idle, f.match = rev, 0, nil
 	}
 	if f.lit == 0 && f.done == 0 && f.idle == f.Slots.Rev() {
 		return false
 	}
 	f.lit, f.retry = max(f.lit-1, 0), false
 	in := f.Slots.Get(furnaceInput)
-	r := f.book.Cook(f.at, in)
-	if !item.Same(in, f.input) {
+	same := item.Same(in, f.input)
+	r := f.match
+	if !same || r == nil {
+		r = f.book.Cook(f.at, in)
+		f.match = r
+	}
+	if !same {
 		f.input, f.done, f.needed = in, 0, f.ticks(r)
 	} else if f.needed == 0 && r != nil { // saved without it
 		f.needed = f.ticks(r)
@@ -280,9 +286,8 @@ func byFace(reach [3][]inventory.Slot, face geom.Face) []inventory.Slot {
 // fallsOut reports whether a hopper below takes s from the fuel slot.
 func (f *Furnace) fallsOut(s item.Stack) bool {
 	c := f.book.Items
-	if ids, tagged := c.Data.TagsOf("minecraft:item")[bottomTakeables]; tagged {
-		_, ok := slices.BinarySearch(ids, s.Item)
-		return ok
+	if c.Data.Knows("minecraft:item", bottomTakeables) {
+		return c.Tagged("minecraft:item", bottomTakeables, s.Item)
 	}
 	return f.bucket(s) || s.Item == c.Item("minecraft:water_bucket")
 }
@@ -291,7 +296,7 @@ func (f *Furnace) fallsOut(s item.Stack) bool {
 func (f *Furnace) Read(c *nbt.Compound) {
 	items, _ := c.List("Items")
 	f.Slots.Read(items)
-	f.input = f.Slots.Get(furnaceInput)
+	f.input, f.match = f.Slots.Get(furnaceInput), nil
 	f.lit, f.burn = counter(c, "lit_time_remaining", 0), counter(c, "lit_total_time", 0)
 	f.done, f.needed = counter(c, "cooking_time_spent", 0), counter(c, "cooking_total_time", 0)
 	f.speed, f.boost = savedSpeed(c), 1

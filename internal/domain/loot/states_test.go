@@ -56,6 +56,8 @@ func TestStatesOfFiles(t *testing.T) {
 			{`{"type":"minecraft:rotated","state":{"id":"minecraft:oak_log"}}`, "stone", []string{"oak_log[axis=x]", "oak_log[axis=y]", "oak_log[axis=z]"}},
 			{`{"type":"minecraft:rotated","state":{"id":"minecraft:oak_log"},"direction":"north"}`, "stone", []string{"oak_log[axis=z]"}},
 			{`{"type":"minecraft:rotated","state":{"id":"minecraft:furnace"},"direction":"west"}`, "stone", []string{"furnace[facing=west]"}},
+			{`{"type":"minecraft:rotated","state":{"id":"minecraft:furnace"}}`, "stone", []string{"furnace[facing=north]", "furnace[facing=south]", "furnace[facing=west]", "furnace[facing=east]"}},
+			{`{"type":"minecraft:rotated","state":{"id":"minecraft:furnace","properties":{"facing":"west"}},"direction":"up"}`, "stone", []string{"furnace[facing=west]"}},
 			{`{"type":"minecraft:rule_based","rules":[{"if_true":{"type":"minecraft:matching_blocks","blocks":"minecraft:dirt"},"then":{"id":"minecraft:clay"}}]}`, "dirt", []string{"clay"}},
 			{`{"type":"minecraft:rule_based","rules":[{"if_true":{"type":"minecraft:matching_blocks","blocks":"minecraft:dirt"},"then":{"id":"minecraft:clay"}}]}`, "stone", nil},
 			{`{"type":"minecraft:rule_based","rules":[],"fallback":{"id":"minecraft:clay"}}`, "stone", []string{"clay"}},
@@ -63,8 +65,9 @@ func TestStatesOfFiles(t *testing.T) {
 			{`{"type":"minecraft:simple","state":"minecraft:oak_log"}`, "stone", []string{"oak_log[axis=y]"}},
 			{`{"type":"minecraft:copy_properties","source":"minecraft:stripped_oak_log"}`, "oak_log[axis=z]", []string{"stripped_oak_log[axis=z]"}},
 			{`{"type":"minecraft:weighted","entries":[{"data":"minecraft:gold_block","weight":1}]}`, "stone", []string{"gold_block"}},
-			{`{"type":"minecraft:dual_noise","states":["minecraft:dirt","clay"]}`, "stone", []string{"dirt", "clay"}},
-			{`{"type":"minecraft:noise_threshold","default_state":"minecraft:sand","low_states":["minecraft:dirt"],"high_states":["minecraft:clay"]}`, "stone", []string{"dirt", "sand", "clay"}},
+			{`{"type":"minecraft:dual_noise","variety":2,"states":["minecraft:dirt","clay"]}`, "stone", []string{"dirt", "clay"}},
+			{`{"type":"minecraft:dual_noise","variety":{"min_inclusive":1,"max_inclusive":2},"states":["minecraft:dirt","clay"]}`, "stone", []string{"dirt", "clay"}},
+			{`{"type":"minecraft:noise_threshold","threshold":-0.2,"high_chance":0.5,"default_state":"minecraft:sand","low_states":["minecraft:dirt"],"high_states":["minecraft:clay"]}`, "stone", []string{"dirt", "sand", "clay"}},
 		} {
 			doc, err := datafile.Parse([]byte(c.doc))
 			if err != nil {
@@ -76,8 +79,8 @@ func TestStatesOfFiles(t *testing.T) {
 				continue
 			}
 			got, want, r := map[registry.State]bool{}, map[registry.State]bool{}, newRand()
-			for range 200 {
-				if s, ok := from(r, place{state: state(c.on)}, geom.BlockPos{}); ok {
+			for i := range int32(200) {
+				if s, ok := from(r, place{state: state(c.on)}, geom.BlockPos{X: 7 * i, Z: 5 * i}); ok {
 					got[s] = true
 				}
 			}
@@ -105,6 +108,87 @@ func TestStatesOfFiles(t *testing.T) {
 			if _, ok := from(newRand(), place{state: state("stone")}, geom.BlockPos{}); ok {
 				t.Errorf("%s has a block", bad)
 			}
+		}
+	})
+}
+
+// Official servers put these blocks, each version with its names for the choices. Before 26.3 they turn an axis only, and 1.21.11 knows no rules.
+func TestBlocksOfEnchantments(t *testing.T) {
+	itemtest.EachPack(t, loadPack, func(t *testing.T, d *registry.Data) {
+		l, short, ruled, r := tables(t, d), d.Version.Protocol >= shortNames, d.Version.Protocol >= 775, newRand()
+		state := func(text string) registry.State {
+			s, err := d.ParseState(text)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return s
+		}
+		block := func(name string) string { return `{"Name":"minecraft:` + name + `"}` }
+		of := func(old, now string) string {
+			if short {
+				return `{"type":"minecraft:` + now + `",`
+			}
+			return `{"type":"minecraft:` + old + `",`
+		}
+		drawn := func(what string, at geom.BlockPos) (map[registry.State]int, error) {
+			doc, err := datafile.Parse([]byte(`{"offset":[0,0,0],"block_state":` + what + `}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			make, _ := l.parser.ground(doc, "minecraft:replace_block")
+			g, n := make(1), map[registry.State]int{}
+			for range 600 {
+				if s, ok := g.At(r, place{state: state("stone")}, at); ok {
+					n[s]++
+				}
+			}
+			return n, doc.Err()
+		}
+		noise, states := `"seed":1,"scale":1,"noise":{"firstOctave":-2,"amplitudes":[1]},`, `"states":[`+block("dirt")+`,`+block("clay")+`,`+block("sand")+`]}`
+		for what, want := range map[string][]string{
+			of("simple_state_provider", "simple") + `"state":` + block("gold_block") + `}`:                                                                             {"gold_block"},
+			of("weighted_state_provider", "weighted") + `"entries":[{"weight":1,"data":` + block("dirt") + `},{"weight":3,"data":` + block("clay") + `}]}`:             {"dirt", "clay"},
+			of("rotated_block_provider", "rotated") + `"state":` + map[bool]string{true: `{"id":"minecraft:oak_log"}`, false: block("oak_log")}[short] + `}`:           {"oak_log[axis=x]", "oak_log[axis=y]", "oak_log[axis=z]"},
+			of("rotated_block_provider", "rotated") + `"state":` + map[bool]string{true: `{"id":"minecraft:oak_stairs"}`, false: block("oak_stairs")}[short] + `}`:     map[bool][]string{true: {"oak_stairs[facing=north]", "oak_stairs[facing=south]", "oak_stairs[facing=west]", "oak_stairs[facing=east]"}, false: {"oak_stairs"}}[short],
+			of("rule_based_state_provider", "rule_based") + `"rules":[],"fallback":` + of("simple_state_provider", "simple") + `"state":` + block("gold_block") + `}}`: map[bool][]string{true: {"gold_block"}}[ruled],
+			of("rule_based_state_provider", "rule_based") + `"rules":[]}`:                                                                                              nil,
+		} {
+			got, err := drawn(what, geom.BlockPos{})
+			if known := ruled || !strings.Contains(what, "rule_based"); len(got) != len(want) || (err == nil) != known {
+				t.Errorf("%s puts %d blocks, %v", what, len(got), err)
+			}
+			for _, text := range want {
+				if got[state(text)] == 0 {
+					t.Errorf("%s never puts %s", what, text)
+				}
+			}
+		}
+		for _, kind := range [][2]string{{"noise_provider", "noise"}, {"dual_noise_provider", "dual_noise"}} {
+			seen := map[registry.State]bool{}
+			for i := range int32(50) {
+				got, err := drawn(of(kind[0], kind[1])+noise+`"slow_scale":1,"slow_noise":{"firstOctave":-3,"amplitudes":[1]},"variety":[1,3],`+states, geom.BlockPos{X: 9 * i, Z: 5 * i})
+				if err != nil || len(got) != 1 {
+					t.Fatalf("%s puts %d blocks at one place, %v", kind[1], len(got), err)
+				}
+				for s := range got {
+					seen[s] = true
+				}
+			}
+			if len(seen) != 3 {
+				t.Errorf("%s puts %d of 3 blocks", kind[1], len(seen))
+			}
+		}
+		for _, other := range []string{`"my:file"`, `{"id":"minecraft:gold_block"}`, `{"type":"minecraft:simple","state":` + block("gold_block") + `}`} {
+			doc, _ := datafile.Parse([]byte(other))
+			if other != `"my:file"` || !short { // which is not there
+				if l.parser.states(doc); (doc.Err() == nil) != short {
+					t.Errorf("%s: %v", other, doc.Err())
+				}
+			}
+		}
+		doc, _ := datafile.Parse([]byte(of("odd", "simple_state_provider") + `"state":` + block("gold_block") + `}`))
+		if l.parser.states(doc); doc.Err() == nil {
+			t.Error("a name of another version is taken")
 		}
 	})
 }

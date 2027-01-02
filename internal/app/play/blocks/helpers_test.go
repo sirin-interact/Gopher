@@ -205,6 +205,7 @@ func (s *scene) run(ticks int) {
 		s.b.runBodies(t)
 		s.b.runBlockEntities(t)
 		s.b.runVibrations(t)
+		s.b.EndTick()
 	}
 }
 
@@ -285,6 +286,7 @@ type news struct {
 	sources []uint8     // of each of the sounds
 	deaf    []entity.ID // who does not get each of them
 	hushed  []geom.BlockPos
+	specks  []out.Particles
 }
 
 func (n *news) Nearby(_ *tick.Level, _ geom.Vec3, _ float64, except entity.ID, m out.Message) {
@@ -300,6 +302,8 @@ func (n *news) Nearby(_ *tick.Level, _ geom.Vec3, _ float64, except entity.ID, m
 		n.happens = append(n.happens, *m)
 	case *out.BreakProgress:
 		n.cracks = append(n.cracks, m.Stage)
+	case *out.Particles:
+		n.specks = append(n.specks, *m)
 	}
 }
 
@@ -308,6 +312,7 @@ func (n *news) Hush(_ *tick.Level, at geom.BlockPos)        { n.hushed = append(
 
 // crowd holds the entities.
 type crowd struct {
+	players  []*builder
 	arrived  int // chunks
 	creaks   creaks
 	far      *geom.Vec3 // where the only player is, nil for everywhere
@@ -334,8 +339,9 @@ type crowd struct {
 	hurt     map[key.Key]float32
 	served   [][2]geom.Vec3 // places and speeds of what Serve has made
 	points   int32
-	blast    out.Explosion
+	blast    out.Burst
 	blasts   int
+	burst    *geom.Vec3 // where the last hit of a blast came from, nil without a place
 	hatched  []key.Key
 	built    []geom.BlockPos // what the last one is made of
 	cradle   geom.Vec3       // of the last one
@@ -384,6 +390,15 @@ func (c *crowd) HearMusic(*tick.Level, geom.BlockPos)       { c.music++ }
 func (c *crowd) AngerBees(*tick.Level, geom.BlockPos)       { c.angered++ }
 func (c *crowd) CatOn(_ *tick.Level, at geom.BlockPos) bool { return c.cats[at] }
 
+func (c *crowd) PlayerOf(e *entity.Entity) Player {
+	for _, p := range c.players {
+		if p.body == e {
+			return p
+		}
+	}
+	return nil
+}
+
 func (c *crowd) LeaveHive(_ *tick.Level, door geom.BlockPos, bee *nbt.Compound, angryAt *entity.Entity) bool {
 	c.doors = append(c.doors, door)
 	if !c.walled {
@@ -417,6 +432,11 @@ func (c *crowd) Spawn(_ *tick.Level, kind registry.ID, at, speed geom.Vec3, logi
 	e.Next = e.Body
 	c.store.Add(e)
 	return e
+}
+
+func (c *crowd) Fall(at Place, kind registry.ID, _ registry.State, logic any, leave func()) *entity.Entity {
+	leave()
+	return c.Spawn(at.Level, kind, at.Pos.Foot(), geom.Vec3{}, logic)
 }
 
 func (c *crowd) Hang(_ *tick.Level, at geom.Vec3, s item.Stack, after int64) *entity.Entity {
@@ -497,8 +517,9 @@ func (c *crowd) Serve(l *tick.Level, at, speed geom.Vec3, s item.Stack) {
 }
 func (c *crowd) Award(_ *tick.Level, _ geom.Vec3, points int32) { c.points += points }
 
-func (c *crowd) Blow(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity) bool {
+func (c *crowd) Blow(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity, from *geom.Vec3) bool {
 	c.Hurt(e, damage, amount, by, direct)
+	c.burst = from
 	return true
 }
 
@@ -562,7 +583,7 @@ func (c *crowd) PlayerNear(*tick.Level, geom.Vec3, float64) bool { return !c.cre
 func (c *crowd) PlayerAround(_ *tick.Level, x, z, distance float64) bool {
 	return c.far == nil || math.Hypot(c.far.X-x, c.far.Z-z) < distance
 }
-func (c *crowd) Blasted(_ *tick.Level, m *out.Explosion, _ *entity.Entity, _ map[entity.ID]geom.Vec3) {
+func (c *crowd) Blasted(_ *tick.Level, m *out.Burst, _ *entity.Entity, _ map[entity.ID]geom.Vec3) {
 	c.blasts++
 	c.blast = *m
 }
@@ -810,6 +831,7 @@ func (tools) Washed(s item.Stack) (item.Stack, bool) { return s, false }
 
 // builder is a player who stands where the test puts it.
 type builder struct {
+	barred    bool // from changing any block
 	faced     float32
 	level     *tick.Level
 	scene     *scene
@@ -832,6 +854,7 @@ type builder struct {
 
 func (s *scene) player() *builder {
 	b := &builder{scene: s, level: s.l.Level, body: s.crowd.add("player", geom.Vec3{X: 0.5, Y: 1, Z: 0.5}), digging: Digging{Speed: 1, Submerged: 0.2, OnGround: true}}
+	s.crowd.players = append(s.crowd.players, b)
 	return b
 }
 
@@ -846,7 +869,7 @@ func (b *builder) Sneaking() bool           { return b.sneaking }
 func (*builder) Reach() float64             { return 4.5 }
 func (b *builder) Faced() float32           { return b.faced }
 func (b *builder) Builds(pos, state) bool   { return b.fits == nil }
-func (*builder) Allowed(pos, state) bool    { return true }
+func (b *builder) Allowed(pos, state) bool  { return !b.barred }
 func (b *builder) Fits(_ bool, p pos) bool  { return b.fits == nil || b.fits(p) }
 func (b *builder) Digs(p pos) bool          { return b.fits == nil || b.fits(p) }
 func (b *builder) Creative() bool           { return b.creative }

@@ -67,6 +67,25 @@ const (
 
 var voiceNames = [voices]string{"start", "mid", "end", ""}
 
+// Tone is a sound by its name, which only the resource packs of the players may know.
+type Tone struct {
+	Name  key.Key // empty for none
+	Range float32 // blocks in which it is heard, 0 for the usual ones
+}
+
+// Particle is something that clients draw, with what its type asks for, such as a color.
+type Particle struct {
+	Type    registry.ID
+	Options any // a compound, nil for none
+}
+
+// Piece is a particle that flies where an explosion finds air, one of several by its weight.
+type Piece struct {
+	Particle
+	Scaling, Speed float32
+	Weight         int32
+}
+
 // Boost changes an attribute of whoever wears an item.
 type Boost struct {
 	Attribute registry.ID
@@ -108,11 +127,13 @@ type Deed struct {
 	To             Side
 	Amount         float32
 	Damage, Effect registry.ID
-	Entity, Sound  registry.ID
+	Entity         registry.ID
+	Joins          bool // what is summoned gets into the team of whom this works on
+	Sound          Tone
 	Level          int32
 	Pitch          float32
 	Way, Scale     geom.Vec3
-	Particle       registry.ID
+	Particle       *Particle
 	Name           key.Key
 
 	Blast  *Blast
@@ -137,18 +158,20 @@ type Blast struct {
 	Fire         bool
 	Breaks       key.Key       // game rule about what is left of the blocks it breaks, empty when it breaks none
 	Works        bool          // such as buttons and doors
-	Immune       []registry.ID // blocks that let nothing through; the others do not weaken it when there are any
-	Small, Large registry.ID   // particles
-	Sound        registry.ID
+	Immune       []registry.ID // only these let nothing through, no block when it is empty; nil for the usual ones
+	Small, Large *Particle     // nil for none
+	Pieces       []Piece
+	Sound        Tone
 }
 
 // Spray is how particles fly.
 type Spray struct {
-	Inside         [2]bool    // anywhere in the body, along the ground and upwards, and not at the feet
-	Scale          [2]float64 // how much of the body, around its middle
-	Offset         [2]float64
-	Base, Movement [2]float64 // speed, and the share of that of the being
-	Speed          float32
+	Inside   [2]bool    // anywhere in the body, along the ground and upwards, and not at the feet
+	Scale    [2]float64 // how much of the body, around its middle
+	Offset   [2]float64
+	Base     [3]float64 // speed
+	Movement [2]float64 // share of the speed of the being
+	Speed    float32
 }
 
 type spell struct {
@@ -160,9 +183,9 @@ type spell struct {
 	grounds           []aftermath // of a block that was hit
 	moves             []aftermath // of whoever comes to another block
 	ticks             []aftermath
-	stabs             []aftermath           // of a spear
-	immune            []condition           // to damage; nil for always
-	voices            [voices][]registry.ID // by level, the last one also for higher ones
+	stabs             []aftermath    // of a spear
+	immune            []condition    // to damage; nil for always
+	voices            [voices][]Tone // by level, the last one also for higher ones
 	binding, vanishes bool
 }
 
@@ -414,9 +437,12 @@ func (p *parser) outcomes(n datafile.Node, a *aftermath) {
 			n.Failf("no entity type")
 			return
 		}
-		add(func(x *Context) Deed { return Deed{Kind: Summons, To: to, Entity: kinds[x.Rand.IntN(len(kinds))]} })
+		joins := n.Field("join_team").BoolOr(false)
+		add(func(x *Context) Deed {
+			return Deed{Kind: Summons, To: to, Entity: kinds[x.Rand.IntN(len(kinds))], Joins: joins}
+		})
 	case "minecraft:play_sound":
-		var byLevel []registry.ID
+		var byLevel []Tone
 		for _, one := range n.Field("sound").List() {
 			byLevel = append(byLevel, p.soundOf(one))
 		}
@@ -459,18 +485,15 @@ func (p *parser) outcomes(n datafile.Node, a *aftermath) {
 	}
 }
 
-func (p *parser) soundOf(n datafile.Node) registry.ID {
-	if inner := n.Field("sound_id"); inner.Present() {
-		n = inner
+func (p *parser) soundOf(n datafile.Node) (t Tone) {
+	if n.Present() {
+		_, t.Name, t.Range = p.noise(n)
 	}
-	if !n.Present() {
-		return registry.None
-	}
-	return p.items.ID("minecraft:sound_event", n.Key())
+	return t
 }
 
 // atLevel returns the entry for a level, or the last one for higher levels.
-func atLevel(list []registry.ID, level int32) registry.ID {
+func atLevel(list []Tone, level int32) Tone {
 	return list[min(max(int(level), 1), len(list))-1]
 }
 
@@ -483,9 +506,22 @@ func readVec(n datafile.Node) (v geom.Vec3) {
 	return geom.Vec3{X: list[0].Float(), Y: list[1].Float(), Z: list[2].Float()}
 }
 
-func (p *parser) particle(n datafile.Node) registry.ID {
-	return p.items.ID("minecraft:particle_type", n.Field("type").Key())
+func (p *parser) particle(n datafile.Node) *Particle {
+	if !n.Present() {
+		return nil
+	}
+	x := &Particle{Type: p.items.ID("minecraft:particle_type", n.Field("type").Key())}
+	if x.Type == registry.None {
+		n.Failf("unknown particle")
+	}
+	if options := n.Compound(); options.Len() > 1 {
+		x.Options = options
+	}
+	return x
 }
+
+// quietBursts is the first protocol in which an explosion may have no particle and no sound.
+const quietBursts = 779
 
 func (p *parser) explode(n datafile.Node, to Side, add func(func(*Context) Deed)) {
 	x := Blast{Damage: registry.None, Sound: p.soundOf(n.Field("sound")), Small: p.particle(n.Field("small_particle")), Large: p.particle(n.Field("large_particle"))}
@@ -493,11 +529,23 @@ func (p *parser) explode(n datafile.Node, to Side, add func(func(*Context) Deed)
 	if at := n.Field("offset"); at.Present() {
 		x.Offset = readVec(at)
 	}
+	if p.items.Data.Version.Protocol < quietBursts {
+		for _, name := range [...]string{"small_particle", "large_particle", "sound"} {
+			if !n.Field(name).Present() {
+				n.Failf("want %s", name)
+			}
+		}
+	}
+	for _, one := range n.Field("block_particles").List() {
+		if particle := p.particle(one.Field("particle")); particle != nil {
+			x.Pieces = append(x.Pieces, Piece{*particle, float32(one.Field("scaling").FloatOr(1)), float32(one.Field("speed").FloatOr(1)), one.Field("weight").IntOr(1)})
+		}
+	}
 	if damage := n.Field("damage_type"); damage.Present() {
 		x.Damage = p.items.ID("minecraft:damage_type", damage.Key())
 	}
 	if immune := n.Field("immune_blocks"); immune.Present() {
-		x.Immune = immune.Set(p.items, "minecraft:block")
+		x.Immune = append([]registry.ID{}, immune.Set(p.items, "minecraft:block")...)
 	}
 	switch how := n.Field("block_interaction").Text(); how {
 	case "none":
@@ -520,22 +568,28 @@ func (p *parser) explode(n datafile.Node, to Side, add func(func(*Context) Deed)
 }
 
 func (p *parser) spray(n datafile.Node, to Side, add func(func(*Context) Deed)) {
-	x, kind, speed := Spray{}, p.particle(n.Field("particle")), number(constant(0))
-	if fast := n.Field("speed"); fast.Present() {
-		speed = p.number(fast)
+	x, kind := Spray{}, p.particle(n.Field("particle"))
+	if kind == nil {
+		n.Failf("want a particle")
+		return
 	}
+	or := func(n datafile.Node) number {
+		if !n.Present() {
+			return constant(0)
+		}
+		return p.number(n)
+	}
+	speed, bases := or(n.Field("speed")), [2]number{}
 	for i, way := range [...]string{"horizontal", "vertical"} {
 		at, flies := n.Field(way+"_position"), n.Field(way+"_velocity")
 		x.Inside[i], x.Offset[i] = at.Field("type").Text() == "in_bounding_box", at.Field("offset").FloatOr(0)
 		x.Scale[i] = at.Field("scale").FloatOr(1)
-		if base := flies.Field("base"); base.IsNumber() {
-			x.Base[i] = base.Float()
-		}
-		x.Movement[i] = flies.Field("movement_scale").FloatOr(0)
+		bases[i], x.Movement[i] = or(flies.Field("base")), flies.Field("movement_scale").FloatOr(0)
 	}
 	add(func(c *Context) Deed {
 		now := x
 		now.Speed = speed.real(c)
+		now.Base = [3]float64{float64(bases[0].real(c)), float64(bases[1].real(c)), float64(bases[0].real(c))}
 		return Deed{Kind: Shows, To: to, Particle: kind, Spray: &now}
 	})
 }
@@ -625,7 +679,7 @@ func (s *Spells) Immune(slot string, st item.Stack, x *Context) (immune bool) {
 }
 
 // Voice returns the sound that the strongest enchantment of an item has for something. It is false without one.
-func (s *Spells) Voice(v Voice, st item.Stack) (sound registry.ID, ok bool) {
+func (s *Spells) Voice(v Voice, st item.Stack) (sound Tone, ok bool) {
 	best := int32(0)
 	s.each("", st, func(m *spell, level int32) {
 		if list := m.voices[v]; len(list) > 0 && level > best {
@@ -648,33 +702,45 @@ func (s *Spells) Moved(dst []Deed, slot string, st item.Stack, x *Context, activ
 		return dst, nil
 	}
 	s.numbered(slot, st, func(id int, m *spell, level int32) {
-		for i := range m.moves {
-			a := &m.moves[i]
-			had := slices.ContainsFunc(active, func(o Active) bool { return o == Active{id, i, level} })
-			if x.level, x.Active = level, &had; a.when != nil && !a.when(x) {
-				continue
-			}
-			works = append(works, Active{id, i, level})
-			for _, f := range a.outcomes {
-				if d := f(x); d.Kind != Boosts || !had {
-					dst = append(dst, d)
-				}
-			}
-		}
+		dst, works = moved(dst, works, m.moves, Active{spell: id, level: level}, x, active)
 	})
 	for _, was := range active {
-		if slices.Contains(works, was) {
+		if !slices.Contains(works, was) {
+			dst = ended(dst, &s.list[was.spell].moves[was.effect], was.level, x)
+		}
+	}
+	return dst, works
+}
+
+// moved asks each of several effects for what it does, and whether it works. of names whose they are.
+func moved(dst []Deed, works []Active, moves []aftermath, of Active, x *Context, active []Active) ([]Deed, []Active) {
+	for i := range moves {
+		a := &moves[i]
+		of.effect = i
+		had := slices.Contains(active, of)
+		if x.level, x.Active = of.level, &had; a.when != nil && !a.when(x) {
 			continue
 		}
-		x.level = was.level
-		for _, f := range s.list[was.spell].moves[was.effect].outcomes {
-			if d := f(x); d.Kind == Boosts {
-				d.Ends = true
+		works = append(works, of)
+		for _, f := range a.outcomes {
+			if d := f(x); d.Kind != Boosts || !had {
 				dst = append(dst, d)
 			}
 		}
 	}
 	return dst, works
+}
+
+// ended takes back what an effect has changed for as long as it works.
+func ended(dst []Deed, a *aftermath, level int32, x *Context) []Deed {
+	x.level = level
+	for _, f := range a.outcomes {
+		if d := f(x); d.Kind == Boosts {
+			d.Ends = true
+			dst = append(dst, d)
+		}
+	}
+	return dst
 }
 
 func aftermaths(dst []Deed, list []aftermath, by Side, level int32, x *Context) []Deed {

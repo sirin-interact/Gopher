@@ -61,7 +61,10 @@ func asInt(_ *Entities, v any) any {
 	return n
 }
 
-const protocol26_4 = 779
+const (
+	protocol26_2 = 776
+	protocol26_4 = 779
+)
 
 // asByte keeps the low bits of a number. Since 26.4 a fraction becomes the closest byte.
 func asByte(s *Entities, v any) any {

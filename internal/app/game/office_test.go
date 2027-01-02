@@ -1,6 +1,7 @@
 package game
 
 import (
+	"fmt"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -72,6 +73,32 @@ func TestOffice(t *testing.T) {
 	}
 	r.do(func() { r.Office().Kick(r.Office().Online()[0].ID, text.Plain("bye")) })
 	r.until("the end of Bob", func() bool { return ended(b) == plain(text.Plain("bye")) })
+}
+
+func TestOperatorsHearOfAFullDisk(t *testing.T) {
+	r, _ := startWithAtlas(t)
+	players := map[int]*client{}
+	for level := range 5 {
+		name := fmt.Sprint("Level", level)
+		if level > 0 {
+			if err := r.Office().Ops().Put(port.Access{ID: entity.UUID(idOf(name)).String(), Name: name, Level: level}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		players[level] = r.join(name)
+	}
+	r.do(func() {
+		r.Office().NearlyFull()
+		r.Office().Say(text.Plain("over"), false, nil)
+	})
+	for level, c := range players {
+		r.until("the message", func() bool {
+			return has(c, func(m *out.SystemChat) bool { return plain(m.Text) == plain(text.Plain("over")) })
+		})
+		if got := has(c, func(*out.LowDisk) bool { return true }); got != (level >= 3) {
+			t.Errorf("level %d hears of the disk: %v", level, got)
+		}
+	}
 }
 
 // A rule by its name is the one of the list, and one that is hidden there is not found either.

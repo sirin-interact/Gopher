@@ -25,7 +25,7 @@ type portalFrame struct {
 	filled        int // places that are a portal already
 }
 
-func (l *level) framed(p pos) bool { return l.b.is(l.get(p), l.b.known.obsidian) }
+func (l *level) framed(p pos) bool { return l.b.table.In(l.get(p), l.b.tags.PortalFrame) }
 
 func (l *level) fillable(s state) bool {
 	return l.b.table.Any(s, registry.Air) || l.kind(s).is(fire|portal)
@@ -140,11 +140,11 @@ func (l *level) lightPortal(p pos) bool {
 			changes = append(changes, Change{Pos: block.Far(block.Add(f.corner, 0, y, 0), f.along, i), State: s})
 		}
 	}
-	return l.openPortal(changes, false)
+	return l.openPortal(changes, LitFrame, nil)
 }
 
-func (l *level) openPortal(changes []Change, paired bool) bool {
-	if !l.b.env.Listener.Opening(l.Level, nil, paired, &changes) {
+func (l *level) openPortal(changes []Change, what Doorway, by being) bool {
+	if !l.b.env.Listener.Opening(l.Level, by, what, &changes) {
 		return false
 	}
 	for _, c := range changes {
@@ -353,6 +353,15 @@ func (b *Blocks) PortalAt(l *tick.Level, at geom.BlockPos) (corner geom.BlockPos
 	return at, alongX, width, true
 }
 
+// PortalHeight counts the blocks of a nether portal above its lowest corner, 0 when there is none.
+func (b *Blocks) PortalHeight(l *tick.Level, corner geom.BlockPos) (height int32) {
+	lvl := b.of(l)
+	for height < highestPortal && lvl.kind(lvl.get(block.Far(corner, geom.Up, height))).is(portal) {
+		height++
+	}
+	return height
+}
+
 const (
 	platformRoom = 4   // blocks that a portal without ground stays below the highest place
 	widestReach  = 128 // blocks to each side, more would hold up the server
@@ -363,7 +372,7 @@ func (b *Blocks) PortalReach(l *tick.Level) int32 { return b.of(l).settings.Port
 
 // MakePortal builds a nether portal near a place: on free ground within reach, or on a platform of its own when there is none. It
 // returns the lowest block of the portal.
-func (b *Blocks) MakePortal(l *tick.Level, near geom.BlockPos, axis int, reach int32) (geom.BlockPos, bool) {
+func (b *Blocks) MakePortal(l *tick.Level, near geom.BlockPos, axis int, reach int32, by being) (geom.BlockPos, bool) {
 	lvl := b.of(l)
 	if b.known.portal == block.Air || b.known.obsidian == block.Air {
 		return near, false
@@ -411,7 +420,7 @@ func (b *Blocks) MakePortal(l *tick.Level, near geom.BlockPos, axis int, reach i
 			put(block.Add(block.Far(site, along, i), 0, y, 0), s)
 		}
 	}
-	return site, lvl.openPortal(changes, true)
+	return site, lvl.openPortal(changes, PairedPortal, by)
 }
 
 // portalSite looks for the closest ground with room for a portal, and rather one where a player can also step out.
@@ -462,17 +471,30 @@ func (l *level) portalRoom(p pos, along face, side int32) bool {
 }
 
 // EndPlatform clears the place where everybody arrives in the End and puts obsidian below it.
-func (b *Blocks) EndPlatform(l *tick.Level) geom.BlockPos {
+func (b *Blocks) EndPlatform(l *tick.Level, by being) geom.BlockPos {
 	lvl := b.of(l)
 	middle := pos{X: 100, Y: 49, Z: 0}
+	var changes []Change // also when there are none, listeners are asked
 	for x := int32(-2); x <= 2; x++ {
 		for z := int32(-2); z <= 2; z++ {
-			lvl.set(block.Add(middle, x, -1, z), b.known.obsidian, notify)
+			if at := block.Add(middle, x, -1, z); lvl.get(at) != b.known.obsidian {
+				changes = append(changes, Change{Pos: at, State: b.known.obsidian})
+			}
 			for y := range int32(3) {
 				if at := block.Add(middle, x, y, z); !lvl.air(at) {
-					lvl.destroy(at, true)
+					changes = append(changes, Change{Pos: at, State: block.Air})
 				}
 			}
+		}
+	}
+	if !b.env.Listener.Opening(l, by, Platform, &changes) {
+		return middle
+	}
+	for _, c := range changes {
+		if c.State == block.Air {
+			lvl.destroy(c.Pos, true)
+		} else {
+			lvl.set(c.Pos, c.State, notify)
 		}
 	}
 	return middle

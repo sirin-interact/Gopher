@@ -68,7 +68,7 @@ type Listener interface {
 	Priming(e *entity.Entity, radius *float32, fire *bool) bool
 	// Touching is asked before an entity changes a block, such as a falling block that lands.
 	Touching(e *entity.Entity, at Place, to registry.State) bool
-	// Triggering is asked before an entity makes a block react, such as a pressure plate.
+	// Triggering is asked before an entity makes a block react with its feet, such as a pressure plate.
 	Triggering(e *entity.Entity, at Place) bool
 	// Dispensing is asked before a dispenser uses an item. onto is who is about to get dressed with it, or nil.
 	Dispensing(at Place, onto *entity.Entity, s *item.Stack, speed *geom.Vec3) bool
@@ -100,8 +100,8 @@ type Listener interface {
 	Ringing(at Place, side geom.Face, by *entity.Entity) bool
 	// Blessing is asked before a beacon gives an effect to a player. It may change the effect.
 	Blessing(at Place, e *entity.Entity, x *Blessing) bool
-	// Opening is asked before a nether portal appears.
-	Opening(l *tick.Level, by *entity.Entity, paired bool, changes *[]Change) bool
+	// Opening is asked before a nether portal appears, or the platform in the End. by is who needs it, nil when nobody is known.
+	Opening(l *tick.Level, by *entity.Entity, what Doorway, changes *[]Change) bool
 	// Storing is asked before a player puts a book on a lectern.
 	Storing(p Player, at Place, book *item.Stack) bool
 	// Harvesting is asked before a player takes something out of a block that stays, and Shearing before it does so with shears. Both may
@@ -168,6 +168,15 @@ const (
 	Searches
 	Offers
 	Geysers
+)
+
+// Doorway is what appears for somebody who goes to another dimension, in the order of the plugin API.
+type Doorway uint8
+
+const (
+	LitFrame Doorway = iota
+	PairedPortal
+	Platform
 )
 
 // Reason says how a block turns into another one.
@@ -278,7 +287,7 @@ func (Quiet) Signing(Player, Place, bool, string) bool                       { r
 func (Quiet) Pouring(Place, *registry.State, Pour, *entity.Entity) bool      { return true }
 func (Quiet) Ringing(Place, geom.Face, *entity.Entity) bool                  { return true }
 func (Quiet) Blessing(Place, *entity.Entity, *Blessing) bool                 { return true }
-func (Quiet) Opening(*tick.Level, *entity.Entity, bool, *[]Change) bool      { return true }
+func (Quiet) Opening(*tick.Level, *entity.Entity, Doorway, *[]Change) bool   { return true }
 func (Quiet) Storing(Player, Place, *item.Stack) bool                        { return true }
 func (Quiet) Harvesting(Player, Place, bool, *[]item.Stack) bool             { return true }
 func (Quiet) Shearing(Player, Place, item.Stack, bool, *[]item.Stack) bool   { return true }

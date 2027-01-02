@@ -16,6 +16,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -201,6 +202,31 @@ func TestCaptains(t *testing.T) {
 				equal(t, "banners after two crowns", again["minecraft:white_banner"], after["minecraft:white_banner"])
 			}
 		}
+	})
+}
+
+// TestRaidersOfARaid has the answers of the official 1.21.11 and 26.4.1.
+func TestRaidersOfARaid(t *testing.T) {
+	inIllagerLabs(t, func(t *testing.T, b *lab) {
+		near := false
+		b.WatchRaids(func(*entity.Entity) bool { return near })
+		e, _ := b.put("pillager", 1.5, 64, 1.5)
+		b.patrols(e, true, nil)
+		has := func(what string, want bool) {
+			t.Helper()
+			equal(t, what, b.About(e).Detail("raider", "has_raid"), any(want))
+			equal(t, what+", as a captain", b.About(e).Detail("raider", "is_captain"), any(true))
+		}
+		has("no raid", false)
+		near = true
+		has("beside one that it has not joined", true)
+		near = false
+		b.Enlist(e, 3, 1)
+		has("far away from its own", true)
+		LivingOf(e).Health = 0
+		has("dead", false)
+		e.Logic.(*Mob).Gear[Head] = item.Stack{}
+		equal(t, "a captain without its banner", b.About(e).Detail("raider", "is_captain"), any(false))
 	})
 }
 
@@ -1186,7 +1212,9 @@ func TestPatrolsHoldTheirGround(t *testing.T) {
 				b.SetTarget(e, p.Entity, AimByPlugin)
 				if w.hit {
 					b.Hurt(e, Source{Type: b.Damage(w.by).Type, By: p.Entity}, 1)
-					m.byPlayer, e.Body.Vel = w.by == playerAttack, geom.Vec3{}
+					if e.Body.Vel = (geom.Vec3{}); w.by != playerAttack {
+						m.slayer = entity.UUID{}
+					}
 				}
 				at, attacks := e.Body.Pos, false
 				for range 160 {
@@ -3456,8 +3484,8 @@ func TestPillagersKeepTheirShot(t *testing.T) {
 		b.rearm(e, m, OffHand, b.stack("arrow", 5))
 		before := count[*out.Equipment](b.audience.near) + count[*out.Equipment](b.audience.watchers)
 		equal(t, "ticks to load", b.until("it has loaded", 60, func() bool { return !cranks() }), 25)
-		equal(t, "arrows left", m.Gear[OffHand].Count, 4)
-		equal(t, "messages about both hands", count[*out.Equipment](b.audience.near)+count[*out.Equipment](b.audience.watchers)-before, 1)
+		equal(t, "arrows left", m.Gear[OffHand].Count, 5)
+		equal(t, "messages about both hands", count[*out.Equipment](b.audience.near)+count[*out.Equipment](b.audience.watchers)-before, 0)
 		equal(t, "shots of a crossbow that was loaded", len(b.of("arrow")), 0)
 		b.SetTarget(e, nil, AimByPlugin)
 		b.SetMode(p, Creative)
@@ -3526,5 +3554,53 @@ func TestCrossbowsAreHeard(t *testing.T) {
 		if start, _ = heard(crowd, all); start < 3 {
 			t.Errorf("two are heard %d times", start)
 		}
+	})
+}
+
+// TestDatapacksDecideAboutGear has endermen whose axe is lucky, and pillagers and skeletons with what nobody else has.
+func TestDatapacksDecideAboutGear(t *testing.T) {
+	inIllagerLabs(t, func(t *testing.T, b *lab) {
+		read := b.data.Files
+		t.Cleanup(func() { b.data.Files = read })
+		b.data.Files = func(path string) ([]byte, bool) {
+			single := func(spell string, level int) ([]byte, bool) {
+				return fmt.Appendf(nil, `{"type":"minecraft:single","enchantment":"minecraft:%s","level":%d}`, spell, level), true
+			}
+			switch path {
+			case "data/minecraft/enchantment_provider/enderman_loot_drop.json":
+				return single("fortune", 3)
+			case "data/minecraft/enchantment_provider/pillager_spawn_crossbow.json":
+				return single("unbreaking", 2)
+			case "data/minecraft/enchantment_provider/mob_spawn_equipment.json":
+				return single("silk_touch", 1)
+			}
+			return read(path)
+		}
+		b.smith.learn(b.Entities)
+		e, m := b.put("enderman", 0.5, 64, 0.5)
+		x := m.Nature.(*Enderman)
+		for block, want := range map[string][2]any{"diamond_ore": {"minecraft:diamond", true}, "grass_block": {"minecraft:dirt", false}} {
+			x.Carries = b.state(block)
+			more := false
+			for range 100 {
+				drops := x.contents(b.Entities, e)
+				if len(drops) != 1 || string(b.data.Items[drops[0].Item].Key) != want[0] {
+					t.Fatalf("%s gives %+v", block, drops)
+				}
+				more = more || drops[0].Count > 1
+			}
+			equal(t, block+" gives more than one", any(more), want[1])
+		}
+		found := map[key.Key]int32{}
+		for range 4000 {
+			e := b.Spawn(b.level, b.Types.ID("minecraft:pillager"), geom.Vec3{X: 1.5, Y: 64, Z: 1.5}, Summoned)
+			for _, l := range b.smith.spells.On(e.Logic.(*Mob).Gear[MainHand]) {
+				found[b.data.Reg[enchant.Registry].Key(l.ID)] = l.Level
+			}
+			b.exit(e, entity.Discarded)
+		}
+		equal(t, "enchantments of pillagers", fmt.Sprint(found), "map[minecraft:unbreaking:2]")
+		st := b.smith.spells.On(b.imbue(ofMonster, b.stack("bow", 1), 1))
+		equal(t, "a bow", len(st) == 1 && b.data.Reg[enchant.Registry].Key(st[0].ID) == "minecraft:silk_touch", true)
 	})
 }

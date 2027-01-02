@@ -20,17 +20,12 @@ type Husk struct {
 func husk(zombie *species) *species {
 	k := zombie.like("husk")
 	k.burns, k.hit, k.born, k.spawns = false, huskStarves, huskBorn, underTheSky
-	turning, lives := k.nature, k.act
-	k.nature = func() nature { return &Husk{Turning: turning().(*Turning)} }
-	k.act = func(t *thought) {
-		if x := t.m.Nature.(*Husk); x.brings {
-			x.brings = false
-			t.plan(deed{do: huskBringsCamel})
-		}
-		if lives != nil {
-			lives(t)
-		}
+	k.lands = func(s *Entities, e *entity.Entity, m *Mob) {
+		huskBringsCamel(s, e, m)
+		zombieRides(s, e, m)
 	}
+	turning := k.nature
+	k.nature = func() nature { return &Husk{Turning: turning().(*Turning)} }
 	return k
 }
 
@@ -46,8 +41,12 @@ func huskBorn(s *Entities, e *entity.Entity, m *Mob, b *birth) {
 }
 
 // huskBringsCamel puts a husk on a new camel husk, and a parched behind it.
-func huskBringsCamel(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
-	r := s.roomOf(e)
+func huskBringsCamel(s *Entities, e *entity.Entity, m *Mob) {
+	r, x := s.roomOf(e), m.Nature.(*Husk)
+	if !x.brings || !s.still(r, e, m) {
+		return
+	}
+	x.brings = false
 	mount := s.newMob(s.Types.ID("minecraft:camel_husk"), e.Body.Pos)
 	s.finish(mount, r.Level, Mounted)
 	if !s.appear(mount, r.Level, Mounted) || !s.still(r, e, m) || !s.in(r, mount) {

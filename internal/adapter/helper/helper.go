@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -49,6 +50,9 @@ const (
 	afterLack   = 4                // the same after the JVM ran out of memory
 	mostLacks   = 3                // in a row, each of which leaves the next JVM a quarter less for land at once
 	calm        = time.Hour        // of a run, after which its lack of memory is no longer one in a row
+
+	overworld = key.Key("minecraft:overworld")
+	landFile  = "land" // is there when this run of the server has made some
 )
 
 // Runtime is what the helper runs on.
@@ -71,6 +75,8 @@ type Options struct {
 	Output       io.Writer
 	Log          *slog.Logger
 	Running      func(bool) // is told when a JVM starts and when it has ended, may be nil
+	Cache        string     // folder for what makes later starts faster, which servers may share; empty for none
+	Preparing    func(bool) // is told the same about the JVMs that make it, may be nil
 
 	Idle    time.Duration // after which the JVM is stopped, default five minutes
 	Silence time.Duration // without any answer, after which it is given up, default ten minutes
@@ -106,6 +112,8 @@ type Helper struct {
 	filling  chan struct{} // holds a value while somebody fills room
 	names    *names
 	twins    twins
+	fixed    *archive                  // to be used in any case
+	flags    func(dir string) []string // more of them for the JVM, which runs in dir
 
 	mu      sync.Mutex
 	places  map[key.Key]*opened      // the worlds by the names of their dimensions
@@ -121,6 +129,16 @@ type Helper struct {
 	idle    *time.Timer
 	closed  bool
 	refused map[[sha256.Size]byte]refusal // requests that crashed the JVM twice
+
+	rehearsal *rehearsal
+	prepared  bool // or there is no use in trying
+	spurned   bool // the archive does not work
+	asked     bool // somebody else has ended a JVM
+	first     *time.Timer
+
+	hungry  bool // the last run of the server has made land
+	expects sync.Once
+	made    sync.Once
 }
 
 type refusal struct {
@@ -144,8 +162,16 @@ func New(o Options) *Helper {
 	if o.Log == nil {
 		o.Log = slog.New(slog.DiscardHandler)
 	}
+	if o.Cache != "" {
+		if cache, err := filepath.Abs(o.Cache); err == nil {
+			o.Cache = cache
+		}
+	}
 	if o.Running == nil {
 		o.Running = func(bool) {}
+	}
+	if o.Preparing == nil {
+		o.Preparing = func(bool) {}
 	}
 	return &Helper{
 		names: newNames(o.Dir, o.Data), o: o, places: map[key.Key]*opened{}, ending: map[string]chan struct{}{}, farewell: farewell, room: make(chan struct{}, mostCalls),
@@ -184,7 +210,33 @@ func (h *Helper) Open(w World) error {
 		}
 		return fmt.Errorf("open world %s for the helper: %w", w.Dir, made.err)
 	}
+	old, _ := filepath.Glob(filepath.Join(h.o.Dir, jarPattern))
+	hungry := os.Remove(filepath.Join(h.o.Dir, landFile)) == nil
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.hungry = hungry
+	if h.o.Cache != "" && len(old) > 0 && !h.closed { // the JVM was needed before
+		h.first = time.AfterFunc(afterStart, h.prepare)
+	}
 	return nil
+}
+
+// Expect starts the JVM ahead of its first work, if the last run of the server has made land and there is enough memory. Whoever knows that
+// players come calls it, and does not wait.
+func (h *Helper) Expect() {
+	h.mu.Lock()
+	hungry := h.hungry && !h.o.Small
+	h.mu.Unlock()
+	if !hungry {
+		return
+	}
+	h.expects.Do(func() {
+		go func() {
+			if h.await(context.Background(), overworld) == nil {
+				_ = h.ask(context.Background(), listRegistries, appendText(nil, string(overworld)), func(context.Context, *session, []byte) error { return nil })
+			}
+		}()
+	})
 }
 
 // register returns what is closed when the world before this one is ready, nil for the first one.
@@ -267,12 +319,9 @@ func (h *Helper) generate(ctx context.Context, place key.Key, d *world.Dimension
 	if err := h.await(ctx, place); err != nil {
 		return nil, nil, err
 	}
-	request := appendText(nil, string(place))
-	request = binary.BigEndian.AppendUint32(request, uint32(p.X))
-	request = binary.BigEndian.AppendUint32(request, uint32(p.Z))
 	var c *world.Column
 	var entities []*nbt.Compound
-	err := h.ask(ctx, makeChunk, request, func(ctx context.Context, s *session, answer []byte) error {
+	err := h.ask(ctx, makeChunk, chunkRequest(place, p), func(ctx context.Context, s *session, answer []byte) error {
 		names, err := s.numbers(ctx, h.o.Data, place)
 		if err != nil {
 			return err
@@ -283,7 +332,15 @@ func (h *Helper) generate(ctx context.Context, place key.Key, d *world.Dimension
 	if err != nil {
 		return nil, nil, fmt.Errorf("terrain of Minecraft: %w", err)
 	}
+	h.made.Do(h.noteLand)
 	return c, entities, nil
+}
+
+func (h *Helper) noteLand() { _ = os.WriteFile(filepath.Join(h.o.Dir, landFile), nil, 0o644) } // without it, the next run waits for its first land
+
+func chunkRequest(place key.Key, p geom.ChunkPos) []byte {
+	request := binary.BigEndian.AppendUint32(appendText(nil, string(place)), uint32(p.X))
+	return binary.BigEndian.AppendUint32(request, uint32(p.Z))
 }
 
 // Origin returns the chunk around which the game looks for the spawn of a new world.
@@ -672,6 +729,8 @@ func (h *Helper) enter() (*session, error) {
 func (h *Helper) bury(s *session) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	h.blame(s, s.err)
+	h.asked = h.asked || s.child != nil && s.child.Exit().Asked()
 	switch {
 	case s.useful:
 		h.useless = 0
@@ -694,6 +753,7 @@ func (h *Helper) bury(s *session) error {
 func (h *Helper) report(s *session) {
 	<-s.ended
 	h.o.Running(false)
+	h.hearRefusal(s)
 	s.mu.Lock()
 	useful, dismissed, err := s.useful, s.dismissed, s.err
 	s.mu.Unlock()
@@ -725,6 +785,7 @@ func (h *Helper) rest() {
 	h.session, h.leaving, h.lacks = nil, s, 0
 	h.mu.Unlock()
 	s.stop()
+	h.prepare()
 }
 
 // Writes reports whether Close waits for a JVM that writes land.
@@ -745,8 +806,15 @@ func (h *Helper) Close() error {
 	if h.idle != nil {
 		h.idle.Stop()
 	}
-	ready := h.last
+	if h.first != nil {
+		h.first.Stop()
+	}
+	ready, work := h.last, h.rehearsal
 	h.mu.Unlock()
+	if work != nil {
+		work.stop()
+		<-work.done
+	}
 	if last != nil {
 		last.abort(ErrClosed)
 		last.stop()

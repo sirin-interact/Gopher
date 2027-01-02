@@ -1,7 +1,6 @@
 package codec
 
 import (
-	"cmp"
 	"fmt"
 	"math"
 
@@ -28,7 +27,7 @@ const (
 var (
 	VarInt     = integer((*Encoder).VarInt, (*Decoder).VarInt)
 	Int        = integer((*Encoder).I32, (*Decoder).I32)
-	UByte      = Shape{writeUByte, func(d *Decoder) any { return int8(min(max(d.VarInt(), 0), 255)) }}
+	UByte      = Shape{writeUByte, readUByte}
 	Color      = Shape{writeColor, Int.Read}
 	Float      = Shape{writeFloat, readFloat}
 	Double     = Shape{writeDouble, readDouble}
@@ -62,6 +61,14 @@ func writeUByte(e *Encoder, v any) {
 		e.want("a number", v)
 	}
 	e.VarInt(int32(uint8(n)))
+}
+
+func readUByte(d *Decoder) any {
+	n := d.VarInt()
+	if d.limits && n > 255 {
+		d.Failf("number %d is above 255", n)
+	}
+	return int8(min(max(n, 0), 255))
 }
 
 func number(v any) (int64, bool) {
@@ -145,10 +152,11 @@ func writeColor(e *Encoder, v any) {
 func Between(lo, hi int32) Shape {
 	return Shape{
 		func(e *Encoder, v any) {
-			if n, ok := number(v); !ok || n < int64(lo) || n > int64(hi) {
+			n, ok := nbt.AsInt32(v)
+			if !ok || n < lo || n > hi {
 				e.want(fmt.Sprintf("a number from %d to %d", lo, hi), v)
 			}
-			VarInt.Write(e, v)
+			e.VarInt(n)
 		},
 		func(d *Decoder) any {
 			n := d.VarInt()
@@ -159,6 +167,68 @@ func Between(lo, hi int32) Shape {
 		},
 	}
 }
+
+// VarIntIn and FloatIn have the limits of the game for items of clients and commands. Saved items, and those of plugins and datapacks, may
+// be beyond them and stay as they are, because clients can show them.
+func VarIntIn(lo, hi int32) Shape {
+	wanted := fmt.Sprintf("a number from %d to %d", lo, hi)
+	if hi == most {
+		wanted = fmt.Sprintf("a number of %d or more", lo)
+	}
+	return Shape{
+		func(e *Encoder, v any) {
+			if n, ok := nbt.AsInt32(v); e.limits && (!ok || n < lo || n > hi) {
+				e.want(wanted, v)
+			}
+			VarInt.Write(e, v)
+		},
+		func(d *Decoder) any {
+			n := d.VarInt()
+			if d.limits && (n < lo || n > hi) {
+				d.Failf("want %s, got %d", wanted, n)
+			}
+			return n
+		},
+	}
+}
+
+func FloatIn(lo, hi float32) Shape {
+	wanted := fmt.Sprintf("a number from %v to %v", lo, hi)
+	switch {
+	case hi == largest && lo == 0:
+		wanted = "a number of 0 or more"
+	case hi == largest:
+		wanted = "a number above 0"
+	}
+	within := func(f float32) bool {
+		return f >= lo && f <= hi && (f != 0 || !math.Signbit(float64(f))) // the game puts -0 below 0
+	}
+	return Shape{
+		func(e *Encoder, v any) {
+			if f, ok := nbt.AsFloat64(v); e.limits && (!ok || !within(float32(f))) {
+				e.want(wanted, v)
+			}
+			Float.Write(e, v)
+		},
+		func(d *Decoder) any {
+			if !d.limits {
+				return readFloat(d)
+			}
+			f := d.F32()
+			if !within(f) {
+				d.Failf("want %s, got %v", wanted, f)
+			}
+			return f
+		},
+	}
+}
+
+// Most limits are only on one side.
+const (
+	most     = math.MaxInt32
+	largest  = math.MaxFloat32
+	smallest = math.SmallestNonzeroFloat32 // above zero
+)
 
 // StringOf is text of at most limit UTF-16 units.
 func StringOf(limit int) Shape {
@@ -337,7 +407,12 @@ func List(elem Shape, limit int) Shape {
 			}
 		},
 		func(d *Decoder) any {
-			n := d.Count(cmp.Or(limit, maxElements), 1)
+			n := 0
+			if limit > 0 {
+				n = d.Count(limit, 1)
+			} else {
+				n = d.elements(1)
+			}
 			d.spend(n * elementMemory)
 			items := make([]any, 0, min(n, 64))
 			for i := 0; i < n && d.Err() == nil; i++ {
@@ -415,7 +490,7 @@ func Map(k, v Shape) Shape {
 			}
 		},
 		func(d *Decoder) any {
-			n := d.Count(maxElements, 2)
+			n := d.elements(2)
 			d.spend(compoundMemory + 2*n*elementMemory)
 			c := nbt.NewCompound()
 			for i := 0; i < n && d.Err() == nil; i++ {

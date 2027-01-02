@@ -75,7 +75,7 @@ func NewBeings(d *registry.Data, ents *entities.Entities, others Others, seed ui
 		class := d.Entities[i].Class
 		switch {
 		case strings.HasPrefix(class, "Minecart"), strings.HasSuffix(class, "Boat"), strings.HasSuffix(class, "Raft"),
-			class == "FallingBlockEntity", class == "PrimedTnt", class == "EndCrystal":
+			class == "PrimedTnt", class == "EndCrystal":
 			b.solid[i] = true
 		}
 		b.light[i] = class == "Bat"
@@ -100,11 +100,18 @@ func (b *Beings) InPortal(e *entity.Entity, at blocks.Place) {
 	}
 }
 
+func (b *Beings) PlayerOf(e *entity.Entity) blocks.Player {
+	if p, ok := e.Logic.(*entities.Player); ok && b.hands != nil {
+		return b.hands.Of(p)
+	}
+	return nil
+}
+
 func (b *Beings) Describe(e *entity.Entity) blocks.Being {
 	_, eyes := b.Ents.Types.Size(e.Type, e.Body.Pose, false)
 	d := blocks.Being{Eyes: eyes, Sneaking: e.Flag(b.flags, sneakingFlag), Burning: entities.Burns(e), InTheWay: b.solid[e.Type], Weighs: !b.light[e.Type], Noisy: !b.hush[e.Type]}
 	if st := b.Stack(e); st.Item > 0 && b.soft[st.Item] {
-		d.Noisy = false
+		d.Soft = true
 	}
 	if l := entities.LivingOf(e); l != nil {
 		d.Living, d.Dead, d.InTheWay, d.Burning, d.Eyes = true, l.Dead(), true, l.Fire > 0, b.Ents.Eyes(e)
@@ -134,6 +141,23 @@ func (b *Beings) Describe(e *entity.Entity) blocks.Being {
 func (b *Beings) ShotMayGrief(e *entity.Entity) bool { return b.Ents.Griefs(e) }
 
 func (b *Beings) Spawn(l *tick.Level, kind registry.ID, at, speed geom.Vec3, logic any) *entity.Entity {
+	e := b.embody(kind, at, speed, logic)
+	if e == nil || !b.Ents.Become(e, l) {
+		return nil
+	}
+	return e
+}
+
+func (b *Beings) Fall(at blocks.Place, kind registry.ID, to registry.State, logic any, leave func()) *entity.Entity {
+	e := b.embody(kind, at.Pos.Foot(), geom.Vec3{}, logic)
+	if e == nil || !b.Ents.Loosen(e, at.Level, at.Pos, to, leave) {
+		return nil
+	}
+	return e
+}
+
+// embody makes an entity that is in no level yet, or nil for a kind that the version does not have.
+func (b *Beings) embody(kind registry.ID, at, speed geom.Vec3, logic any) *entity.Entity {
 	if kind < 0 || int(kind) >= len(b.data.Entities) {
 		return nil
 	}
@@ -146,9 +170,6 @@ func (b *Beings) Spawn(l *tick.Level, kind registry.ID, at, speed geom.Vec3, log
 	e := b.Ents.Types.New(b.Ents.NewID(), id, kind)
 	e.Logic, e.Body.Pos, e.Body.Vel = logic, at, speed
 	e.Next = e.Body
-	if !b.Ents.Become(e, l) {
-		return nil
-	}
 	return e
 }
 
@@ -213,9 +234,9 @@ func (b *Beings) Hurt(e *entity.Entity, damage key.Key, amount float32, by, dire
 	}
 }
 
-func (b *Beings) Blow(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity) bool {
+func (b *Beings) Blow(e *entity.Entity, damage key.Key, amount float32, by, direct *entity.Entity, from *geom.Vec3) bool {
 	src := b.Ents.Damage(damage)
-	src.By, src.Direct = by, direct
+	src.By, src.Direct, src.At = by, direct, from
 	return src.Type == registry.None || b.Ents.Blow(e, src, amount)
 }
 
@@ -332,7 +353,11 @@ func (b *Beings) Cargo(e *entity.Entity) blocks.Inventory {
 
 const blastHeard = 64
 
-func (b *Beings) Blasted(l *tick.Level, m *out.Explosion, by *entity.Entity, pushed map[entity.ID]geom.Vec3) {
+func (b *Beings) Blasted(l *tick.Level, m *out.Burst, by *entity.Entity, pushed map[entity.ID]geom.Vec3) {
+	told := out.Message(&m.Explosion)
+	if m.Tone != nil {
+		told = m
+	}
 	for _, p := range b.Ents.Players() {
 		if p.Client == nil || between(p.Entity.Body.Pos, m.At) >= blastHeard*blastHeard || p.Entity.Dim != l.Dim.Key {
 			continue
@@ -343,7 +368,7 @@ func (b *Beings) Blasted(l *tick.Level, m *out.Explosion, by *entity.Entity, pus
 			p.Client.Send(&out.EntityImpulse{ID: int32(p.Entity.ID), Vel: v}) // since 26.4, where the explosion says nothing about it
 			b.Ents.BlownBy(p, by)
 		}
-		p.Client.Send(m)
+		p.Client.Send(told)
 	}
 	m.Knock = nil
 }

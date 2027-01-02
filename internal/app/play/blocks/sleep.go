@@ -23,6 +23,7 @@ const (
 type nap struct {
 	asleep  bool
 	stirred bool     // something may have changed since beds and views were found
+	missed  bool     // it slept on through a real turn, as in a chunk at rest. Then passed is the last skipped turn
 	views   view     // where a being or an item gives it something to do
 	period  int32    // turns from one look to the next, 0 when every turn is one
 	passed  int64    // last skipped hopper turn, or the start of a timed wait
@@ -43,21 +44,33 @@ const (
 type sleepers struct {
 	at    map[pos][]*ticker
 	wards []uint32 // beds by section, many sections share one. It spares most changes a look into the map
+	lands []uint32 // and those in and next to a chunk
 }
 
 func ward(p pos) uint32 {
 	return (uint32(p.X>>4)*0x9E3779B1 ^ uint32(p.Y>>4)*0xC2B2AE35 ^ uint32(p.Z>>4)*0x85EBCA6B) >> 22 % wards
 }
 
+func land(x, z int32) uint32 { return (uint32(x)*0x9E3779B1 ^ uint32(z)*0x85EBCA6B) >> 22 % wards }
+
+func (z *sleepers) count(p pos, by uint32) {
+	z.wards[ward(p)] += by
+	for dx := range int32(3) {
+		for dz := range int32(3) {
+			z.lands[land(p.X>>4+dx-1, p.Z>>4+dz-1)] += by
+		}
+	}
+}
+
 func (z *sleepers) near(p pos) bool { return z.wards != nil && z.wards[ward(p)] > 0 }
 
 func (z *sleepers) add(t *ticker) {
 	if z.wards == nil {
-		z.at, z.wards = map[pos][]*ticker{}, make([]uint32, wards)
+		z.at, z.wards, z.lands = map[pos][]*ticker{}, make([]uint32, wards), make([]uint32, wards)
 	}
 	for _, p := range t.beds {
 		z.at[p] = append(z.at[p], t)
-		z.wards[ward(p)]++
+		z.count(p, 1)
 	}
 }
 
@@ -69,7 +82,7 @@ func (z *sleepers) remove(t *ticker) {
 		} else {
 			delete(z.at, p)
 		}
-		z.wards[ward(p)]--
+		z.count(p, ^uint32(0))
 	}
 	t.beds = nil
 }
@@ -94,8 +107,17 @@ func (l *level) rouse(t *ticker) {
 	if !t.asleep {
 		return
 	}
+	// A hopper woken by an earlier ticker has not yet had this turn.
+	// A later ticker must see the skipped turn, just as in a full walk.
+	if t.store != nil && t.period == 0 && !t.missed {
+		t.passed = l.turns.last
+		if t.slot < l.turns.cursor {
+			t.passed = l.world.Time
+		}
+	}
+	l.turns.wake(t.slot)
 	t.asleep = false
-	if d := t.store; d != nil && t.passed > d.ticked && l.b.active(l.Level, t.at.Chunk()) {
+	if d := t.store; d != nil && t.passed > d.ticked && l.b.works(l.Level, t.at.Chunk()) {
 		d.ticked = t.passed // as if it had been awake
 	}
 }
@@ -138,10 +160,10 @@ func (l *level) sleeps(t *ticker, i int) bool {
 		if t.views != 0 && l.visited(t) {
 			return false
 		}
-		t.passed = now
+		t.passed, t.missed = now, false
 		return true
 	}
-	if !l.b.active(l.Level, t.at.Chunk()) {
+	if !l.stillWorks(t.at.Chunk()) {
 		return true
 	}
 	d := t.store
@@ -154,6 +176,15 @@ func (l *level) sleeps(t *ticker, i int) bool {
 	}
 	d.cooldown = t.period
 	return true
+}
+
+// stillWorks is works for one sleeper after another. Most of them are in the chunk of the one before.
+func (l *level) stillWorks(at geom.ChunkPos) bool {
+	a := &l.turns
+	if !a.asked || a.chunk != at {
+		a.chunk, a.works, a.asked = at, l.b.works(l.Level, at), true
+	}
+	return a.works
 }
 
 // visited reports whether anybody is where a hopper finds items and vehicles.
@@ -192,7 +223,7 @@ func (l *level) lie(t *ticker) {
 		}
 		t.store, t.views, t.stirred = d, views, false
 	}
-	t.asleep, t.period = true, d.cooldown
+	t.asleep, t.missed, t.period = true, false, d.cooldown
 }
 
 // bedsOf returns the places on which it depends whether a hopper has something to do. It fails when that can change without a notice.

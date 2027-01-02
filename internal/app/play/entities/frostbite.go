@@ -26,7 +26,7 @@ var frostReload = [...][2]float64{peaceful: {60, 60}, easy: {60, 60}, normal: {2
 
 func frostbite(zombie *species) *species {
 	k := zombie.like("frostbite")
-	k.light, k.spawns, k.costs[path.Snow] = true, strayCold, 0
+	k.spawns, k.costs[path.Snow] = strayCold, 0
 	k.goals = []goal{frostThrowsAt(2, 1), swipes(3, func(t *thought) bool { return !frostThrows(t) }, frostPause), battersAtOnce(1), strolls(7, 1, frostStrolls), watches(8, 8), glances(8)}
 	k.likes = frostLikes
 	k.hit = func(s *Entities, e *entity.Entity, m *Mob, victim *entity.Entity) {
@@ -56,7 +56,7 @@ func frostThrows(t *thought) bool {
 
 // frostThrowsAt makes a being run to its target and throw what it holds.
 func frostThrowsAt(rank int8, pace float64) goal {
-	return goal{rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
+	return goal{name: "ranged_zombie_ranged_attack", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
 		if !frostThrows(t) {
 			return false
 		}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 )
 
 // drowsyLab is a lab where everything rests that is farther than 32 blocks from a player.
@@ -69,6 +70,18 @@ func TestWhatGoesOnWhileOthersRest(t *testing.T) {
 	b.until("the vex starves", 400, func() bool { return !alive(vex) || LivingOf(vex).Dead() })
 	b.until("the cod dries out", 1200, func() bool { return !alive(cod) || LivingOf(cod).Dead() })
 	b.until("the warden digs itself in", wardenCalm+wardenDigging, func() bool { return !alive(warden) })
+}
+
+// TestCubesCatchTheirBreathAlone has a cube that nobody is near to, and that is short of air.
+func TestCubesCatchTheirBreathAlone(t *testing.T) {
+	b := drowsyLab(t, "26.4.1")
+	b.join("Anna", -100.5, 64, 0.5)
+	_, m, _ := b.sulfur("stone", 0.5, 64, 0.5)
+	b.pass(3 * perSecond)
+	equal(t, "rests", b.rests(m), true)
+	m.Air = 20
+	b.pass(100)
+	equal(t, "air", m.Air, int32(fullAir))
 }
 
 func TestRestingVillagersRun(t *testing.T) {
@@ -276,5 +289,69 @@ func TestMonstersInDimLight(t *testing.T) {
 		b.pass(40)
 		equal(t, "ticks that count in 40", m.mind.idle, want)
 		b.exit(e, entity.Discarded)
+	}
+}
+
+func TestRestingMobsHearAndTake(t *testing.T) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			b := drowsyLab(t, version)
+			b.join("Anna", -100.5, 64, 0.5)
+			for _, kind := range []string{"zombie", "skeleton", "cow"} {
+				e, m := b.put(kind, 0.5, 64, 0.5)
+				m.Stays = true
+				e.Extra.PutBool(mayGather, true)
+				b.pass(3 * perSecond)
+				equal(t, kind+" rests", b.rests(m), true)
+				b.drop("iron_helmet", 1, 0.5, 64, 0.5)
+				b.pass(2)
+				equal(t, kind+": what it wears", b.data.Items[m.Gear[Head].Item].Key, key.Key("minecraft:iron_helmet"))
+				equal(t, kind+" still rests", b.rests(m), true)
+				b.exit(e, entity.Discarded)
+			}
+			e, m := b.put("allay", 0.5, 64, 0.5)
+			b.pass(3 * perSecond)
+			equal(t, "the allay rests", b.rests(m), true)
+			b.blocks.Put(8, 64, 0, "note_block")
+			b.HearNote(b.level, geom.BlockPos{X: 8, Y: 64})
+			b.until("the note arrives", 20, func() bool { return m.Nature.(*Allay).Heeds > 0 })
+			b.blocks.Put(8, 64, 0, "air")
+			b.until("it forgets the block", 40, func() bool { return m.Nature.(*Allay).Heeds == 0 })
+			b.exit(e, entity.Discarded)
+		})
+	}
+}
+
+// TestWithersTake has beings whose minds are elsewhere.
+func TestWithersTake(t *testing.T) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			b := newPackLab(t, version, &testSky{})
+			for _, c := range []struct{ still, may, griefs bool }{{false, true, true}, {true, true, true}, {false, false, true}, {false, true, false}} {
+				b.rules.off["minecraft:mob_griefing"] = !c.griefs
+				e, m := b.put("wither", 0.5, 64, 0.5)
+				m.Still = c.still
+				e.Extra.PutBool(mayGather, c.may)
+				for _, name := range []string{"iron_helmet", "wooden_sword", "iron_sword"} {
+					b.drop(name, 1, 0.5, 64, 0.5)
+					b.pass(2)
+				}
+				name := func(slot uint8) key.Key { return b.data.Items[m.Gear[slot].Item].Key }
+				want := [2]key.Key{"minecraft:air", "minecraft:air"}
+				if c.may && c.griefs {
+					want = [2]key.Key{"minecraft:iron_helmet", "minecraft:iron_sword"}
+				}
+				equal(t, fmt.Sprintf("what it has, %+v", c), [2]key.Key{name(Head), name(MainHand)}, want)
+				b.exit(e, entity.Discarded)
+				b.shoreClear()
+			}
+			b.rules.off["minecraft:mob_griefing"] = false
+			e, m := b.put("wither", 0.5, 64, 0.5)
+			e.Extra.PutBool(mayGather, true)
+			b.Hurt(e, b.Damage("minecraft:player_attack"), 1)
+			b.drop("iron_helmet", 1, 0.5, 64, 0.5)
+			b.pass(2)
+			equal(t, "what one that was just hurt has on", b.data.Items[m.Gear[Head].Item].Key, key.Key("minecraft:iron_helmet"))
+		})
 	}
 }

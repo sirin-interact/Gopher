@@ -63,6 +63,7 @@ type Guardian struct {
 	done bool      // its beam has hurt somebody, or it got hurt, so that it swims away
 	calm int32     // age until which it does not look for prey after that
 	gaze geom.Vec3 // where it looks while it swims
+	lit  bool      // a plugin has lit its beam before its time
 }
 
 func (*Guardian) load(*Entities, *entity.Entity, *nbt.Compound) {}
@@ -95,7 +96,7 @@ func elderGuardian(prey *[]registry.ID) *species {
 func guardianLike(voice string, charge, starts int32, magic float32, prey *[]registry.ID) *species {
 	return &species{
 		hunts: []goal{onlyWhen(guardianHunts, huntsAny(1, huntOdds, prey, guardianReaches)), huntsPlayers(1, guardianHunts)},
-		goals: []goal{guardianBeams(4, charge, magic), guardianRoams(7, starts), watches(8, 8), glances(9)},
+		goals: []goal{guardianBeams(4, charge, magic), returnsHome(5, 1), guardianRoams(7, starts), watches(8, 8), glances(9)},
 		costs: path.Wet, voice: voice, loud: 1, calls: 160, worth: guardianWorth, prowls: true, gills: true, nature: func() nature { return &Guardian{} },
 		hooks: hooks{
 			roams: swims, cruise: guardianCruise, strict: true, nods: 90, moves: guardianMoves, wounded: guardianStings, spares: guardianSpares,
@@ -184,6 +185,9 @@ func guardianActs(t *thought) {
 		t.b.Rot = turned(geom.Rot{Yaw: float32(360 * t.m.mind.dice.share())})
 		t.b.HeadYaw = t.b.Rot.Yaw
 	}
+	if x.lit && !guardianAble(t) {
+		t.plan(deed{do: guardianLocks})
+	}
 	swims := t.walking() && t.m.fluids.Water > 0
 	if swims {
 		x.gazes(t)
@@ -203,14 +207,16 @@ func guardianStirs(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	x.show(s, e)
 }
 
-// guardianBeams lets a guardian aim at its prey, as far away as it hunts, until its beam hurts. Nobody may come in between.
+// guardianAble reports whether a guardian can aim at its prey, as far away as it hunts. Nobody may come in between.
+func guardianAble(t *thought) bool {
+	o, reach := t.prey(), t.sight()
+	return o != nil && between(o.Body.Pos, t.b.Pos) <= reach*reach && t.sees(o)
+}
+
+// guardianBeams lets a guardian aim at its prey until its beam hurts.
 func guardianBeams(rank int8, charge int32, magic float32) goal {
-	able := func(t *thought) bool {
-		o, reach := t.prey(), t.sight()
-		return o != nil && between(o.Body.Pos, t.b.Pos) <= reach*reach && t.sees(o)
-	}
 	return goal{name: "guardian_attack", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
-		if !able(t) {
+		if !guardianAble(t) {
 			return false
 		}
 		t.halt()
@@ -220,7 +226,7 @@ func guardianBeams(rank int8, charge int32, magic float32) goal {
 			x.turn = mostHeadTurn
 		}
 		return true
-	}, stay: func(t *thought) bool { return t.m.mind.target == t.m.Nature.(*Guardian).whom && able(t) }, run: func(t *thought) {
+	}, stay: func(t *thought) bool { return t.m.mind.target == t.m.Nature.(*Guardian).whom && guardianAble(t) }, run: func(t *thought) {
 		x, o := t.m.Nature.(*Guardian), t.prey()
 		if o == nil || o.ID != x.whom || x.aims <= 0 {
 			return
@@ -233,19 +239,16 @@ func guardianBeams(rank int8, charge int32, magic float32) goal {
 		case charge:
 			t.plan(deed{do: guardianLocks, other: o.ID})
 		case 0:
-			x.done, x.calm, t.m.mind.target = true, t.e.Age+guardianCalms, 0
+			x.done, x.calm = true, t.e.Age+guardianCalms
 			t.plan(deed{do: guardianHurts, other: o.ID, n: magic})
-			t.plan(deed{do: forgetsTarget})
+			t.forgets()
 		}
-	}, end: func(t *thought) {
-		if t.m.Nature.(*Guardian).aims <= charge {
-			t.plan(deed{do: guardianLocks})
-		}
-	}}
+	}, end: func(t *thought) { t.plan(deed{do: guardianLocks}) }}
 }
 
 // guardianLocks shows at whom the beam points. Without anybody it goes out.
-func guardianLocks(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
+func guardianLocks(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	m.Nature.(*Guardian).lit = false
 	s.mark(e, "Guardian", "DATA_ID_ATTACK_TARGET", int32(d.other))
 	if d.other != 0 {
 		s.emit(e, "GUARDIAN_ATTACK_SOUND")
@@ -290,9 +293,12 @@ func guardianRoams(rank int8, starts int32) goal {
 		}
 		x.done = false
 		var best geom.Vec3
-		most, here := math.MinInt, blockAt(t.b.Pos)
+		most, here, fence := math.MinInt, blockAt(t.b.Pos), t.fence(guardianSide)
 		for range placeTries {
-			p := geom.BlockPos{X: here.X + m.dice.spread(guardianSide), Y: here.Y + m.dice.spread(guardianUp), Z: here.Z + m.dice.spread(guardianSide)}
+			p := fence.pulls(t, geom.BlockPos{X: here.X + m.dice.spread(guardianSide), Y: here.Y + m.dice.spread(guardianUp), Z: here.Z + m.dice.spread(guardianSide)})
+			if fence.shuts(p, false) {
+				continue
+			}
 			v := int(t.w.room.brightness(p))
 			if t.w.paths.Kind(p) != path.Water {
 				v -= guardianDry
@@ -301,17 +307,15 @@ func guardianRoams(rank int8, starts int32) goal {
 				best, most = middle(p), v
 			}
 		}
-		return t.leave(best, 1)
+		return most > math.MinInt && t.leave(best, 1)
 	}, stay: walking, end: halts}
 }
 
 // guardianStings hurts those that hit a guardian with their own hands while its spikes are out, and lets it swim away. It is a wounded hook.
 func guardianStings(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
 	x := m.Nature.(*Guardian)
-	if x.done, x.calm = true, e.Age+guardianCalms; m.mind.target != 0 {
-		m.mind.target = 0
-		forgetsTarget(s, e, m, nil)
-	}
+	x.done, x.calm = true, e.Age+guardianCalms
+	s.forgets(e, m)
 	if x.Moving || LivingOf(h.By) == nil || h.Direct != nil && h.Direct != h.By || s.data.Tagged(damageTypes, "minecraft:avoids_guardian_thorns", h.Type) {
 		return
 	}

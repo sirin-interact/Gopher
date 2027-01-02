@@ -29,7 +29,7 @@ const (
 )
 
 func blazeKind() *species {
-	k := monster("blaze", []goal{strikesBack(1, true), huntsPlayers(2, nil)}, []goal{blazeFires(4), stroll(7, 1)})
+	k := monster("blaze", []goal{strikesBack(1, true), huntsPlayers(2, nil)}, []goal{blazeFires(4), returnsHome(5, 1), stroll(7, 1)})
 	k.costs[path.Water], k.costs[path.Lava] = -1, 8
 	k.costs[path.Fire], k.costs[path.NearFire] = 0, 0
 	k.act, k.flutters, k.worth = blazeRises, true, 10

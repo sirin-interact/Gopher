@@ -59,6 +59,7 @@ type Projectile struct {
 	rested    int32          // ticks in a row that it has been stuck
 	in        geom.BlockPos  // that it is stuck in
 	held      registry.State // of that block
+	spot      geom.Vec3      // where it got stuck
 	shake     int32
 	life      int32 // ticks since it got stuck
 	struck    []entity.ID
@@ -77,6 +78,8 @@ type impact struct {
 	hit   entity.Strike
 	speed geom.Vec3
 	high  bool // it met nothing, but is too far above its level
+	ends  bool // the projectile does not fly on
+	tired bool // it does no harm any more, after it has gone through as many as it can
 }
 
 // lasts is how long the settings let a stuck arrow lie around.
@@ -109,7 +112,6 @@ type flight struct {
 	fallback               key.Key                                                     // item when the saved form names none
 	taints                 func(s *Entities, x *Projectile, victim, by *entity.Entity) // what an arrow does besides its damage; may be nil
 	lands                  func(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity)
-	wets                   func(s *Entities, e *entity.Entity, x *Projectile) []*entity.Entity // whom water in it saves from drying up; may be nil
 
 	course
 }
@@ -236,7 +238,10 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 		return dst
 	}
 	if x.flight.arrow {
-		if x.stuck && !x.loose(w, b) {
+		if x.stuck {
+			if x.loose(w, b) {
+				return dst // it begins to fall in the next tick
+			}
 			f := w.s.feel(w.space, newWay(b.Size, b.Pos, b.Pos, geom.Vec3{}), 0)
 			dst = x.heats(w, e, &f, dst)
 			if x.rested++; x.waits() {
@@ -250,14 +255,13 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 			return dst
 		}
 		x.rested = 0
-		if limit := r.set.FlyingArrows; !x.stuck && limit >= 0 && e.Age > limit && !x.waits() {
+		if limit := r.set.FlyingArrows; limit >= 0 && e.Age > limit && !x.waits() {
 			if x.life++; x.life >= x.lasts(&r.set) {
 				return append(dst, removeLater(e.ID, Despawned))
 			}
 		}
-		if !x.stuck && x.buried(w, b.Pos) {
-			b.Vel, x.stuck, x.in = geom.Vec3{}, true, blockAt(b.Pos)
-			x.held, _ = r.Blocks.Get(x.in)
+		if x.buried(w, b.Pos) {
+			b.Vel, x.stuck, x.in, x.held, x.spot = geom.Vec3{}, true, blockAt(b.Pos), unknownState, b.Pos
 			return dst
 		}
 	}
@@ -462,13 +466,18 @@ func (s *Entities) plops(e *entity.Entity, loud float32) {
 	}
 }
 
-// loose reports whether an arrow falls out of its block, because that has changed and nothing else holds it.
+// loose reports whether an arrow falls out of its block, because that has changed or the arrow was moved, and nothing else holds it.
 func (x *Projectile) loose(w *worker, b *entity.Body) bool {
-	if state, _ := w.room.Blocks.Get(x.in); state == x.held {
+	if state, _ := w.room.Blocks.Get(x.in); state == x.held && b.Pos == x.spot {
 		return false
 	}
+	return x.falls(w.space, w.room.ents, b)
+}
+
+// falls lets an arrow lose its hold unless something solid is around it.
+func (x *Projectile) falls(sp *entity.Space, ents *entity.Index, b *entity.Body) bool {
 	box := entity.Grow(geom.AABB{Min: b.Pos, Max: b.Pos}, arrowSlack, arrowSlack, arrowSlack)
-	if !w.space.Free(box, entity.Stance{}) {
+	if !sp.Free(box, entity.Stance{}) || lidded(ents, box) {
 		return false
 	}
 	x.stuck, x.life = false, 0
@@ -476,8 +485,23 @@ func (x *Projectile) loose(w *worker, b *entity.Body) bool {
 	return true
 }
 
+// Budged lets an arrow lose its hold where a piston has moved it to.
+func (x *Projectile) Budged(e *entity.Entity, sp *entity.Space) {
+	if x.flight.arrow && x.stuck && x.falls(sp, sp.Beings, &e.Body) {
+		e.Next.Vel = e.Body.Vel
+	}
+}
+
+// lidded reports whether the lid of an open shulker box is in a box.
+func lidded(ents *entity.Index, box geom.AABB) bool {
+	return ents != nil && slices.ContainsFunc(ents.Lids, func(lid geom.AABB) bool { return entity.Overlap(lid, box) })
+}
+
 // buried reports whether a point is inside of something solid.
 func (x *Projectile) buried(w *worker, p geom.Vec3) bool {
+	if lidded(w.room.ents, geom.AABB{Min: p, Max: p}) {
+		return true
+	}
 	hit, ok := w.space.Trace(p, plus(p, geom.Vec3{Y: 1e-6}))
 	return ok && hit.Block == blockAt(p)
 }
@@ -529,9 +553,8 @@ func (x *Projectile) fly(w *worker, e *entity.Entity, b *entity.Body, speed geom
 			break
 		}
 		at := geom.Vec3{X: from.X + (to.X-from.X)*share, Y: from.Y + (to.Y-from.Y)*share, Z: from.Z + (to.Z-from.Z)*share}
-		x.struck = append(x.struck, victim.ID)
-		x.deeds = append(x.deeds, impact{other: victim.ID, hit: entity.Strike{At: at}, speed: speed})
-		if x.spent() {
+		d := x.strikes(victim.ID, at, speed)
+		if x.deeds = append(x.deeds, d); d.ends {
 			b.Pos = at
 			return false
 		}
@@ -550,12 +573,17 @@ func (x *Projectile) fly(w *worker, e *entity.Entity, b *entity.Body, speed geom
 		x.in = block.Block
 		x.held, _ = w.room.Blocks.Get(x.in)
 		b.Pos = geom.Vec3{X: b.Pos.X - sign(speed.X)*arrowHook, Y: b.Pos.Y - sign(speed.Y)*arrowHook, Z: b.Pos.Z - sign(speed.Z)*arrowHook}
+		x.spot = b.Pos
 	}
 	return true
 }
 
-// spent reports whether a projectile has hit as many beings as it goes through, and one more.
-func (x *Projectile) spent() bool { return len(x.struck) > int(max(x.Pierce, 0)) && !x.flight.piercing }
+// strikes notes that a projectile hits somebody, and whether it ends there.
+func (x *Projectile) strikes(o entity.ID, at, speed geom.Vec3) impact {
+	x.struck = append(x.struck, o)
+	tired := x.Pierce > 0 && len(x.struck) > int(x.Pierce)+1
+	return impact{other: o, hit: entity.Strike{At: at}, speed: speed, ends: x.Pierce <= 0 && !x.flight.piercing || tired, tired: tired}
+}
 
 func sign(v float64) float64 {
 	switch {
@@ -583,12 +611,20 @@ func (x *Projectile) shooterIn(r *room) *entity.Entity {
 // hitMargin is how much farther than its box a projectile reaches, which grows with its age.
 func hitMargin(age int32) float64 { return min(max(float64(age-1)/20, 0), widestHit) }
 
-// first finds the being that a projectile meets first on its way.
+// first finds the being that a projectile meets first on its way. An arrow hits those that it passes only when nobody is right in front of it.
 func (x *Projectile) first(w *worker, e *entity.Entity, from, to geom.Vec3, shooter *entity.Entity) (victim *entity.Entity, share float64) {
-	margin := hitMargin(e.Age)
 	if x.dealt {
 		return nil, 0
 	}
+	if x.flight.arrow && !x.flight.kept {
+		if victim, share = x.firstWithin(0, w, e, from, to, shooter); victim != nil {
+			return victim, share
+		}
+	}
+	return x.firstWithin(hitMargin(e.Age), w, e, from, to, shooter)
+}
+
+func (x *Projectile) firstWithin(margin float64, w *worker, e *entity.Entity, from, to geom.Vec3, shooter *entity.Entity) (victim *entity.Entity, share float64) {
 	area := reachable(e.Body.Box(), geom.Vec3{X: to.X - from.X, Y: to.Y - from.Y, Z: to.Z - from.Z})
 	share = math.Inf(1)
 	try := func(o *entity.Entity) bool {
@@ -740,7 +776,7 @@ func (s *Entities) strikesAt(e *entity.Entity, x *Projectile, d impact) {
 		return
 	}
 	s.noise(e, noise.Land)
-	s.pierce(r, e, x, h.Entity, d.speed)
+	s.pierce(r, e, x, h.Entity, d)
 }
 
 // grounded lets the enchantments of a weapon do what they do to a block.
@@ -753,7 +789,7 @@ func (s *Entities) grounded(r *room, e *entity.Entity, x *Projectile, h *Impact)
 	c := s.context(e, Occasion{})
 	c.At = h.Block
 	for _, d := range s.env.Spells.Grounded(nil, x.Weapon, c) {
-		s.conjure(r.Level, at, &d, s.shooterOf(e, x))
+		s.conjure(r.Level, at, &d, x.Weapon, e, s.shooterOf(e, x))
 	}
 }
 
@@ -778,7 +814,12 @@ func (s *Entities) tellKill(x *Projectile, o, by *entity.Entity) {
 }
 
 // pierce is an arrow that hits a being.
-func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.Entity, speed geom.Vec3) {
+func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.Entity, d impact) {
+	if d.tired {
+		s.exitAs(e, entity.Discarded, HitTarget)
+		return
+	}
+	speed := d.speed
 	immune := false // endermen that find no place to jump to
 	if m, ok := o.Logic.(*Mob); ok && o.Vehicle == 0 {
 		if _, immune = m.Nature.(*Enderman); immune && s.evades(o, m) {
@@ -847,7 +888,9 @@ func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.En
 	}
 	s.aftermath(o, src, x.Weapon)
 	if s.in(r, o) && x.flight.taints != nil {
+		s.doser = e
 		x.flight.taints(s, x, o, cmp.Or(by, e))
+		s.doser = nil
 	}
 	if !s.in(r, e) {
 		return
@@ -859,7 +902,7 @@ func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.En
 		return
 	}
 	s.thud(r, e, x, false)
-	if x.spent() {
+	if d.ends {
 		s.exitAs(e, entity.Discarded, HitTarget)
 	}
 }

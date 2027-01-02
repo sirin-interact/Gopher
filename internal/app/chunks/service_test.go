@@ -119,6 +119,20 @@ func TestSpawnIsChosenOnce(t *testing.T) {
 	}
 }
 
+func TestTheSpawnCanLieInAnotherDimension(t *testing.T) {
+	f := newFixture(t, func(f *fixture) {
+		f.info.Raw = nbt.NewCompound().PutBool("initialized", true).Put("spawn", nbt.NewCompound().Put("dimension", "minecraft:the_nether"))
+		f.info.Spawn = geom.BlockPos{X: 320, Y: 64}
+	})
+	must(t, f.Open(t.Context(), &f.info))
+	if c := f.level(1).Blocks.Column(at(20, 0)); c == nil {
+		t.Error("the spawn in the Nether is not loaded")
+	}
+	if c := f.level(0).Blocks.Column(at(20, 0)); c != nil {
+		t.Error("land of the overworld is loaded instead")
+	}
+}
+
 func TestOpenFailsWhenNobodyCanMakeTheSpawn(t *testing.T) {
 	reason := errors.New("the terrain needs an accepted EULA")
 	f := newFixture(t, func(f *fixture) { f.generator, f.refusal = nil, reason })
@@ -276,14 +290,14 @@ func TestViewers(t *testing.T) {
 	v.View(9, over, at(50, 50), 1, 0, true)
 	v.Forget(9)
 	v.Forget(10)
-	f.until("the nether", func() bool { return f.Active(nether, at(1, 1)) && f.loading == 0 })
+	f.until("the nether", func() bool { return f.Active(nether, at(2, 2)) && f.loading == 0 })
 	f.ticks(unloadDelay + 2)
-	if !f.allIn(at(2, 0), 3) || f.in(at(-2, 0)) || f.in(at(50, 50)) || !f.Active(nether, at(1, 1)) || f.Active(nether, at(2, 0)) {
+	if !f.allIn(at(2, 0), 3) || f.in(at(-2, 0)) || f.in(at(50, 50)) || !f.Active(nether, at(2, 2)) || f.Active(nether, at(3, 0)) {
 		t.Fatal("wrong chunks are left")
 	}
 	v.View(7, over, at(2, 0), 1, 0, true)
 	f.ticks(unloadDelay + 2)
-	if !f.allIn(at(2, 0), 1) || f.in(at(5, 0)) || !f.Active(over, at(2, 0)) {
+	if !f.allIn(at(2, 0), 3) || f.in(at(6, 0)) || !f.Active(over, at(2, 0)) {
 		t.Fatal("wrong chunks after a smaller view")
 	}
 	v.View(7, over, at(2, 0), 4, 3, true)
@@ -293,14 +307,50 @@ func TestViewers(t *testing.T) {
 	}
 }
 
+// TestBlocksRunOneChunkFarther: around what runs there is a ring in which only blocks do, and one more that is only loaded.
+func TestBlocksRunOneChunkFarther(t *testing.T) {
+	f := open(t)
+	l := f.level(0)
+	rings := func(what string, c geom.ChunkPos, runs int32) {
+		t.Helper()
+		f.until(what, func() bool { return f.allIn(c, runs+2) && f.loading == 0 })
+		for d := range runs + 4 {
+			for _, p := range []geom.ChunkPos{{X: c.X + d, Z: c.Z}, {X: c.X - d, Z: c.Z - d}, {X: c.X, Z: c.Z + d}} {
+				if active, works, in := f.Active(l, p), f.Works(l, p), f.in(p); active != (d <= runs) || works != (d <= runs+1) || in != (d <= runs+2) {
+					t.Errorf("%s, %d chunks away: everything runs %v, blocks run %v, loaded %v", what, d, active, works, in)
+				}
+			}
+		}
+	}
+	f.Force(l, at(40, 0), true)
+	rings("forced chunk", at(40, 0), 0)
+	v := f.Viewers(func(*tick.Level) int { return 3 })
+	v.View(1, l, at(100, 0), 3, 0, true)
+	rings("equal distances", at(100, 0), 3)
+	v.View(1, l, at(101, 0), 2, 0, true)
+	f.ticks(unloadDelay + 2)
+	rings("player who sees less", at(101, 0), 3)
+	v.View(1, l, at(101, 0), 3, 1, true)
+	f.ticks(unloadDelay + 2)
+	if !f.Works(l, at(103, 0)) || f.Active(l, at(103, 0)) || f.Works(l, at(104, 0)) || !f.in(at(104, 0)) {
+		t.Error("a player with a simulation distance of its own")
+	}
+	v.View(1, l, at(101, 0), 2, 4, true)
+	rings("player with one of its own who sees less", at(101, 0), 4)
+	f.Rest(l, true)
+	if f.Works(l, at(101, 0)) {
+		t.Error("blocks run while the level rests")
+	}
+}
+
 func TestTwoTicketsShareChunks(t *testing.T) {
 	f := open(t)
 	l := f.level(0)
-	a, b := f.Ticket(l, at(0, 0), 2, 1), f.Ticket(l, at(1, 0), 2, 1)
-	f.until("loaded", func() bool { return f.allIn(at(0, 0), 2) && f.allIn(at(1, 0), 2) })
+	a, b := f.Ticket(l, at(0, 0), 3, 1), f.Ticket(l, at(1, 0), 3, 1)
+	f.until("loaded", func() bool { return f.allIn(at(0, 0), 3) && f.allIn(at(1, 0), 3) })
 	a.Release()
 	f.ticks(unloadDelay + 2)
-	if !f.allIn(at(1, 0), 2) || f.in(at(-2, 0)) || !f.Active(l, at(0, 0)) || f.Active(l, at(-1, 0)) {
+	if !f.allIn(at(1, 0), 3) || f.in(at(-3, 0)) || !f.Active(l, at(0, 0)) || f.Active(l, at(-1, 0)) {
 		t.Fatal("the second ticket lost chunks or the first kept some")
 	}
 	b.Resize(4, 0)
@@ -308,7 +358,7 @@ func TestTwoTicketsShareChunks(t *testing.T) {
 	if f.Active(l, at(0, 0)) || !f.Active(l, at(1, 0)) {
 		t.Fatal("the active chunks did not follow")
 	}
-	if n := len(f.disk.order()); n != 81+5 {
+	if n := len(f.disk.order()); n != 81+7 {
 		t.Fatalf("%d reads", n)
 	}
 }

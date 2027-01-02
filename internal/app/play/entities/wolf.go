@@ -31,7 +31,7 @@ const (
 	wolfOdds       = 3  // one of so many bones tames
 	wolfMeal       = 2  // health for each point of nutrition
 	wolfCalmest    = 400
-	wolfMadder     = 401 // ticks more, at random
+	wolfMadder     = 381 // ticks more, at random
 	wolfFearsLlama = 24
 	wolfGrudgeSide = 32 // blocks within which a dead player is forgiven
 	wolfGrudgeUp   = 10
@@ -54,7 +54,7 @@ func newWolf(f *petFinds) *species {
 			leapsAt(4, 0.4), fightsOn(5, 1, nil), petFollows(6, 1, 2, 10), breeds(7, 1), stroll(8, 1), wolfBegs(9), watches(10, 8), glances(10),
 		},
 		hunts: []goal{
-			wolfGuards(1), onlyWhen(wolfStrikes, strikesBack(2, true)), wolfRages(3), huntsPlayers(3, wolfHatesAll),
+			wolfGuards(1), wolfStays(assists(1)), onlyWhen(wolfStrikes, strikesBack(2, true)), wolfRages(3), huntsPlayers(3, wolfHatesAll),
 			onlyWhen(petStray, whileSeen(huntsAny(5, huntOdds, &f.wolfPrey, f.petBabies))), remembers(huntsAny(6, huntOdds, &f.bones, nil)),
 		},
 		costs: path.Plain, act: wolfLives, voice: "wolf", loud: wolfVolume, calls: 120, worth: 1, diet: "minecraft:wolf_food", grazes: true, breeds: true,
@@ -80,9 +80,7 @@ func (x *Wolf) load(s *Entities, _ *entity.Entity, c *nbt.Compound) {
 
 func (x *Wolf) save(_ *Entities, c *nbt.Compound) {
 	x.Pet.save(c)
-	if x.Fury.save(c); !c.Has("anger_end_time") {
-		c.Put("anger_end_time", x.Until)
-	}
+	x.Fury.save(c)
 }
 
 func (x *Wolf) rereads(s *Entities, fresh nature) {
@@ -160,10 +158,13 @@ func wolfGuards(rank int8) goal {
 		if o == nil {
 			return false
 		}
-		l := LivingOf(o)
-		by := t.w.room.ents.ByID(l.attacker)
-		return (by == nil || l.blamedAt < l.struckAt || !contains(petOf(t.m).finds.cubes, by.Type)) && begin(t)
+		by := t.w.room.ents.ByID(LivingOf(o).attacker)
+		return (by == nil || !contains(petOf(t.m).finds.cubes, by.Type)) && begin(t)
 	}
+	return wolfStays(g)
+}
+
+func wolfStays(g goal) goal {
 	g.stay = func(t *thought) bool {
 		if t.m.mind.called {
 			return keepsLong(t)

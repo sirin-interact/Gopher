@@ -37,7 +37,7 @@ func (b *Blocks) learnTransforms() {
 		if t.Sound == registry.None && t.LevelEvent.Number != 0 && t.LevelEvent == waxes {
 			t.Sound = b.sounds.Wax // a part of the particles up to 26.2
 		}
-		b.transforms[t.Tool] = append(b.transforms[t.Tool], Transform{t, func(l *tick.Level, at pos) (state, bool) {
+		b.transforms[t.Tool] = append(b.transforms[t.Tool], Transform{t, func(_ *Blocks, l *tick.Level, at pos) (state, bool) {
 			lvl := b.of(l)
 			s := lvl.get(at)
 			to, ok := t.Change(b.table.Block(s))
@@ -106,7 +106,7 @@ func (b *Blocks) isTool(id registry.ID, tag string) bool {
 func (l *level) chosen(list []Transform, at pos, side face) (*Transform, state) {
 	for i := range list {
 		if t := &list[i]; t.ForbiddenFaces>>side&1 == 0 {
-			if next, ok := t.Becomes(l.Level, at); ok {
+			if next, ok := t.Becomes(l.b, l.Level, at); ok {
 				return t, next
 			}
 		}

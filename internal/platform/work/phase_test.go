@@ -78,6 +78,28 @@ func TestDoRunsEveryItemOnce(t *testing.T) {
 	}
 }
 
+func TestRecruitHasWorkForEachWorker(t *testing.T) {
+	p := newPool(8, 0)
+	defer p.Close()
+	p.recruit(2, 1, time.Millisecond)
+	if got := p.called.Load(); got != 2 {
+		t.Fatal("workers called for two items", got)
+	}
+}
+
+func TestWakeEndsWithThePhase(t *testing.T) {
+	p := newPool(2, time.Millisecond)
+	defer p.Close()
+	p.Wake(2)
+	if p.alert.Load() == 0 {
+		t.Fatal("workers did not anticipate the phase")
+	}
+	p.Do(2, 2, func(_, _ int) {})
+	if p.alert.Load() != 0 {
+		t.Fatal("workers still anticipate a phase that already ran")
+	}
+}
+
 func TestWakeRespectsSmallMachines(t *testing.T) {
 	p := newPool(2, spinFor(2))
 	defer p.Close()

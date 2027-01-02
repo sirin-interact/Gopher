@@ -33,9 +33,15 @@ type level struct {
 	way       face         // in which the power flows that the wire at work gets
 	events    []blockEvent // waiting for the block event stage
 	announced map[blockEvent]struct{}
-	balked    []pos // pistons that a listener has stopped in this tick
+	balked    []pos                   // pistons that a listener has stopped in this tick
+	mover     *movingData             // the block on its way that pushes somebody now
+	haul      face                    // where to
+	hauled    map[entity.ID]geom.Vec3 // how far pistons have pushed somebody in the tick hauledAt
+	hauledAt  int64
 	bodies    []*entity.Entity
 	tickers   []*ticker
+	turns     turns
+	planned   register
 	sleepers  sleepers
 	burnouts  map[pos]*burnout
 	ears      map[geom.ChunkPos][]*ear // blocks that listen, by chunk
@@ -45,6 +51,7 @@ type level struct {
 	seething  []*catalyst
 	cooled    int64 // when burnouts was cleaned
 	flow      flow
+	liquids   [block.Lava + 1]nature
 	views     views
 	riders    []being // buffer
 	own       []Port  // buffers of the hopper at work
@@ -55,9 +62,12 @@ type level struct {
 	nextTurn  int64            // earliest tick at which another kind of block needs to run again
 	visitor   bool             // somebody is where a sleeping hopper looks
 	lids      map[pos]enderLid // of the ender chests that are open
+	boxes     []lid            // of the shulker boxes that are not shut
 	rung      map[pos]int64    // when bells rang
 	resting   map[pos]int64    // until when gateways lead nobody away
 	portals   world.BlockIndex
+
+	pens map[pos]entity.UUID // who may write on a sign now
 
 	// Kept because making them anew every tick would cost memory.
 	ticks     func(*world.Column) bool
@@ -176,6 +186,9 @@ func (l *level) put(p pos, s state, how change, depth int, bring func()) bool {
 	old, ok := l.world.Set(p, s)
 	if !ok || old == s {
 		return false
+	}
+	if l.planned.len != 0 {
+		l.wrote(p)
 	}
 	l.wakeAt(p)
 	t := l.b.table
@@ -477,8 +490,11 @@ const (
 
 func chill(y int32) float32 { return max(0, float32(y-hillside)*0.05/40) }
 
-// free reports whether no being stands in the way of a new block.
+// free reports whether no being stands in the way of a new block. Of scaffolding nobody does.
 func (l *level) free(p pos, s state) bool {
+	if l.kind(s).is(scaffold) {
+		return true
+	}
 	open := true
 	for _, w := range l.b.table.Walls(s) {
 		l.Ents.InBox(block.Placed(w, p), func(e *entity.Entity) bool {

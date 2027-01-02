@@ -69,22 +69,19 @@ func (s *Entities) firstHealth(m *Mob) float32 {
 // zombieActs is what zombies of all kinds do in each tick besides their goals.
 func zombieActs(t *thought) {
 	m := &t.m.mind
-	if m.mounts {
-		m.mounts = false
-		t.plan(deed{do: zombieRides})
+	if breaks, _ := t.e.Extra.Bool(mayBreak); breaks != m.breaks {
+		m.breaks = breaks
+		t.decides(breaks)
 	}
-	if m.breaks, _ = t.e.Extra.Bool(mayBreak); m.breaks {
-		m.breaks = t.w.room.breaksDoors(t.w.s.Types.Info(t.e.Type), 1<<hard)
-	}
-	t.undeadGathers()
 }
 
 // zombieRides puts a new baby on a chicken now and then.
-func zombieRides(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+func zombieRides(s *Entities, e *entity.Entity, m *Mob) {
 	r, kind := s.roomOf(e), s.Types.ID("minecraft:chicken")
-	if kind == registry.None || e.Vehicle != 0 || !m.Baby() {
+	if !m.mind.mounts || kind == registry.None || e.Vehicle != 0 || !m.Baby() || !alive(e) {
 		return
 	}
+	m.mind.mounts = false
 	var mount *entity.Entity
 	if s.rand.Float64() < zombieMounts {
 		r.ents.InBox(entity.Grow(e.Body.Box(), zombieChicken, 3, zombieChicken), func(o *entity.Entity) bool {
@@ -126,7 +123,9 @@ func breaksThrough(k *species) {
 
 // battersAtOnce is batters for zombies, which hit every door in their way.
 func battersAtOnce(rank int8) goal {
-	may := func(t *thought) bool { return t.m.mind.breaks }
+	may := func(t *thought) bool {
+		return t.m.mind.breaks && t.w.room.breaksDoors(t.w.s.Types.Info(t.e.Type), 1<<hard)
+	}
 	g := batters(rank, may)
 	stay := g.stay
 	g.begin = func(t *thought) bool {

@@ -34,6 +34,9 @@ const (
 
 func ghastKind() *species {
 	return &species{
+		goals: []goal{
+			habit("random_float_around", walks), habit("ghast_look", looks), habit("ghast_shoot_fireball", 0),
+		},
 		hunts: []goal{ghastHunts(1)}, act: ghastFlies, voice: "ghast", loud: 5, calls: 80, worth: 5, prowls: true,
 		nature: func() nature { return &Ghast{Power: ghastPower} },
 		hooks:  hooks{roams: flies, drifts: true, moves: ghastDrifts, spawns: ghastAppears, flock: 1},
@@ -88,19 +91,19 @@ func (t *thought) ghastReaches(o *entity.Entity) bool {
 // ghastFlies lets a ghast drift about and shoot at its target.
 func ghastFlies(t *thought) {
 	x, o := t.m.Nature.(*Ghast), t.prey()
-	if !t.m.mind.rule.lame() {
+	if t.may("random_float_around") {
 		t.ghastRoams(&x.drifter, t.ghastSpot)
 	}
 	look := t.b.Vel
 	if o != nil {
 		look = gunnerWay(t.b.Pos, o)
 	}
-	if look.X != 0 || look.Z != 0 {
+	if (look.X != 0 || look.Z != 0) && t.may("ghast_look") {
 		t.b.Rot.Yaw = turned(geom.Rot{Yaw: yawTo(look)}).Yaw
 		t.b.HeadYaw = t.b.Rot.Yaw
 	}
 	switch {
-	case o == nil:
+	case o == nil || !t.may("ghast_shoot_fireball"):
 		x.charge = 0
 	case t.ghastReaches(o) && t.sees(o):
 		switch x.charge++; x.charge {

@@ -272,7 +272,6 @@ func TestPiglinRefusesIngots(t *testing.T) {
 			is   func(e *entity.Entity, m *Mob, x *Piglin)
 		}{
 			{"a baby", func(e *entity.Entity, _ *Mob, _ *Piglin) { b.SetGrowth(e, forever) }},
-			{"without a will", func(_ *entity.Entity, m *Mob, _ *Piglin) { m.Still = true }},
 			{"on the run", func(_ *entity.Entity, _ *Mob, x *Piglin) { x.runsFrom(p.Entity, 9, 12) }},
 			{"admiring something", func(_ *entity.Entity, m *Mob, x *Piglin) { m.Gear[OffHand], x.admires = b.stack("gold_ingot", 1), 9 }},
 			{"hit a while ago", func(_ *entity.Entity, _ *Mob, x *Piglin) { x.refuses = 9 }},
@@ -284,6 +283,13 @@ func TestPiglinRefusesIngots(t *testing.T) {
 			equal(t, "ingots after one that is "+c.what, p.Inventory.Get(p.Held).Count, had)
 			b.clearNether()
 		}
+		e, m, _ := b.netherPiglin(0.5, 0.5)
+		m.Still = true
+		had := p.Inventory.Get(p.Held).Count
+		equal(t, "one without a will takes the ingot", b.Interact(p, e, Touch{}), true)
+		b.pass(2 * barterLooks)
+		equal(t, "ingots after it", p.Inventory.Get(p.Held).Count, had-1)
+		equal(t, "it keeps the ingot", m.Gear[OffHand].Count, 1)
 	})
 }
 
@@ -1994,8 +2000,8 @@ func TestDeadPiglinForgets(t *testing.T) {
 			b.pass(1)
 		}
 		equal(t, "end of its anger", x.Until, calm)
-		if _, angry := b.Save(e).Get("anger_end_time"); angry {
-			t.Error("a calm one is saved with anger")
+		if until, _ := b.Save(e).Int64("anger_end_time"); until != calm {
+			t.Errorf("a calm one is saved with anger until %d", until)
 		}
 		if n < deadPiglinRage-20 || n > deadPiglinRage+deadPiglinRageMore {
 			t.Errorf("it forgets after %d ticks", n)
@@ -2124,7 +2130,6 @@ func TestDeadPiglinBirth(t *testing.T) {
 			}
 			if m.Baby() {
 				babies++
-				b.pass(1)
 				if v := b.level.Ents.ByID(e.Vehicle); v != nil {
 					riders++
 					equal(t, "its chicken belongs to it", v.Logic.(*Mob).Nature.(*Chicken).Ridden, true)
@@ -2139,7 +2144,8 @@ func TestDeadPiglinBirth(t *testing.T) {
 		for range 400 {
 			b.put("chicken", 2.5, 64, 0.5)
 			e, m := b.netherBaby("zombified_piglin", 0.5, 0.5)
-			zombieRides(b.Entities, e, m, nil)
+			m.mind.mounts = true
+			zombieRides(b.Entities, e, m)
 			if e.Vehicle != 0 {
 				met++
 			}

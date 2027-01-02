@@ -48,17 +48,19 @@ type mind struct {
 	went    float64 // blocks that it has got on over the ground since its head turned last
 
 	// Whom it has to do with.
-	target entity.ID
-	lost   int32     // ticks since it saw its target, below 0 when it has not seen it yet
-	called bool      // others have asked it to hunt its target
-	noted  int32     // age at the last hit it has reacted to, which starts as 0: nobody answers one of its first tick
-	grudge entity.ID // who hurt it before a hit that makes nobody angry
-	mate   entity.ID
-	feeder entity.ID // the player whose food it follows
-	parent entity.ID
-	feared entity.ID
-	watch  entity.ID
-	glance geom.Vec3 // direction
+	target  entity.ID
+	lost    int32     // ticks since it saw its target, below 0 when it has not seen it yet
+	called  bool      // others have asked it to hunt its target
+	kept    bool      // somebody did not want it to give its target up
+	noted   int32     // age at the last hit it has reacted to, which starts as 0: nobody answers one of its first tick
+	grudge  entity.ID // who hurt it before a hit that makes nobody angry
+	mate    entity.ID
+	feeder  entity.ID // whom it follows for food, 0 when somebody objects
+	allowed int32     // its age when others were asked about that
+	parent  entity.ID
+	feared  entity.ID
+	watch   entity.ID
+	glance  geom.Vec3 // direction
 
 	mounts bool // a small zombie that has just appeared, and may ride on a chicken
 	breaks bool // a zombie that goes through closed doors now
@@ -79,7 +81,8 @@ type mind struct {
 	wreck    geom.BlockPos // upper half of the door that it hits
 	battered int32         // ticks since it began to
 
-	rule *rule // of plugins, or nil
+	rule    *rule    // of plugins, or nil
+	passage *Passage // in place of the usual one, or nil
 
 	quiet int32 // ticks since its last call, from below 0 on
 	pout  int32 // ticks that it still shakes its head
@@ -237,6 +240,9 @@ func (t *thought) think() {
 		m.kind.picks(t)
 	}
 	t.choose(m.kind.hunts, &m.mind.hunts, x.hunts)
+	if m.mind.rule != nil || m.mind.kept {
+		t.forgives()
+	}
 	t.choose(m.kind.goals, &m.mind.goals, x.goals)
 	t.follow()
 	if m.kind.act != nil {
@@ -290,6 +296,9 @@ func (t *thought) steer() {
 			most = m.kind.turns
 		}
 		b.Rot.Yaw = turned(geom.Rot{Yaw: towards(b.Rot.Yaw, yawTo(d), most)}).Yaw
+		if m.kind.turns > 0 && m.kind.legs != nil && !t.free() {
+			speed *= shoreEases(between180(yawTo(d) - b.Rot.Yaw))
+		}
 		t.gait.ahead, t.gait.pace = float64(speed), speed
 		if t.gait.heads = true; m.kind.wings != nil {
 			// Never level: at the right height it sinks.
@@ -491,14 +500,42 @@ func (t *thought) sight() float64 { return t.m.power(&t.w.s.known).sight }
 func (t *thought) walker() *path.Walker {
 	w := &t.w.who
 	*w = path.Walks(t.legs().Size.Width, t.legs().Size.Height)
-	w.Costs, w.Climb = &t.treads().costs, max(w.Climb, t.m.power(&t.w.s.known).step)
+	w.Costs, w.Climb = t.minds(), max(w.Climb, t.m.power(&t.w.s.known).step)
+	w.Swims = t.floats()
 	w.Drop = t.mostFall()
 	t.m.mind.railed = t.onRails() || t.m.mind.railed && t.walking()
 	w.Rails = t.m.mind.railed
-	if f := t.treads().tolls; f != nil {
-		w.Costs = f(t.m)
-	}
 	return w
+}
+
+// minds returns the costs of a being for its ways.
+func (t *thought) minds() *path.Costs {
+	k := t.treads()
+	costs := &k.costs
+	if k.tolls != nil {
+		costs = k.tolls(t.m)
+	}
+	return t.pilot().mind.passage.changes(costs, &t.w.tolls)
+}
+
+// floats reports whether its ways lead along the surface of water. Those that wade never walk on the ground below.
+func (t *thought) floats() bool {
+	m := t.pilot()
+	if m.kind.roams == wades {
+		return true
+	}
+	if x := m.mind.passage; x != nil {
+		return x.Floats
+	}
+	return !m.kind.sinks
+}
+
+// pilot returns the mob that chooses the ways: the mount of one that steers it.
+func (t *thought) pilot() *Mob {
+	if t.mount != nil {
+		return t.under
+	}
+	return t.m
 }
 
 // onRails reports whether a being stands on rails.
@@ -582,19 +619,27 @@ func (t *thought) finds(to geom.Vec3, pace float64, reach int32) bool {
 	m, b, f := &t.m.mind, t.legs(), t.w.paths
 	m.low = t.m.kind.tamely && t.free() && t.after != 0 && t.after == m.target && !t.preyInWater()
 	if !m.low && t.glides(to) {
+		if t.m.kind.roams == flies && t.e.Vehicle != 0 && t.mount == nil {
+			return false // birds do not want to leave what they sit in
+		}
 		return t.glide(to, pace, reach)
 	}
-	if !b.OnGround && t.m.fluids.Water <= 0 && t.m.fluids.Lava <= 0 {
-		return false // nobody turns around in the air
+	if t.aloft() {
+		return false
 	}
-	if t.mount != nil && t.m.kind.skims && t.under.skims && f.Kind(blockAt(b.Pos)) == path.Lava {
+	if t.mount != nil && t.m.kind.skims && t.under.kind.skims && f.Kind(blockAt(b.Pos)) == path.Lava {
 		return false // striders on the back of others only know their way on land
 	}
 	who, corner := t.walker(), geom.Vec3{X: t.inset() - 0.5, Z: t.inset() - 0.5}
 	if t.mount != nil {
 		corner = geom.Vec3{} // who rides goes to the very block, however wide the mount is
 	}
-	from := f.Surface(t.foothold(who))
+	from := t.foothold(who)
+	if who.Swims || f.Kind(from) != path.Water {
+		from = f.Surface(from)
+	} else {
+		from = f.Bed(from)
+	}
 	limit := max(t.sight(), t.m.kind.treks)
 	m.way, m.at, m.pace, m.heels = m.way[:0], 0, pace, false
 	var found bool
@@ -620,10 +665,15 @@ func (t *thought) finds(to geom.Vec3, pace float64, reach int32) bool {
 	return found
 }
 
+// aloft reports whether a being is in the air, where nobody turns around.
+func (t *thought) aloft() bool {
+	return !t.legs().OnGround && t.m.fluids.Water <= 0 && t.m.fluids.Lava <= 0 && (t.e.Vehicle == 0 || t.mount != nil)
+}
+
 // endsAtTheSun makes the way of one that stays in the shade end there. It reports whether all of the way is left.
 func (t *thought) endsAtTheSun(b *entity.Body) bool {
 	m := &t.m.mind
-	if !t.m.kind.shelters || t.mount != nil || !t.w.room.sunny || t.m.Gear[Head].Count > 0 || t.w.room.Open(blockAt(b.Pos)) {
+	if !t.m.kind.shelters || t.mount != nil || !t.w.room.sunny || !t.may("restrict_sun") || t.m.Gear[Head].Count > 0 || t.w.room.Open(blockAt(b.Pos)) {
 		return true
 	}
 	i := slices.IndexFunc(m.way, t.w.room.Open)
@@ -755,7 +805,7 @@ func (t *thought) draws(side, up int32, away *geom.Vec3, fits func(p geom.BlockP
 		return t.openSpot(side, up, away)
 	}
 	m, f, here := &t.m.mind, t.w.paths, blockAt(t.legs().Pos)
-	most, railed := math.Inf(-1), t.onRails()
+	most, railed, fence := math.Inf(-1), t.onRails(), t.fence(side)
 	for range placeTries {
 		d := geom.BlockPos{X: m.dice.spread(side), Y: m.dice.spread(up), Z: m.dice.spread(side)}
 		if away != nil {
@@ -764,8 +814,8 @@ func (t *thought) draws(side, up int32, away *geom.Vec3, fits func(p geom.BlockP
 				d.X, d.Z = -d.X, -d.Z
 			}
 		}
-		p := geom.BlockPos{X: here.X + d.X, Y: here.Y + d.Y, Z: here.Z + d.Z}
-		if t.heldFrom(p) {
+		p := fence.pulls(t, geom.BlockPos{X: here.X + d.X, Y: here.Y + d.Y, Z: here.Z + d.Z})
+		if t.heldFrom(p) || fence.shuts(p, false) {
 			continue
 		}
 		if p = f.Ground(p, 2*up); !fits(p, here.Y+d.Y) {

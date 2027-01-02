@@ -78,6 +78,21 @@ func (t *Terrain) classify(b *registry.Block, id registry.ID) func(registry.Stat
 	d := t.data
 	tagged := func(tag key.Key) bool { return d.Tagged(blocks, tag, id) }
 	is := func(s registry.State, name string) bool { v, _ := b.Value(s, name); return v == "true" }
+	named := d.Knows(blocks, "minecraft:pathfinding/damaging") // since 26.4 tags say what these are
+	if named {
+		for _, w := range [...]struct {
+			tag  key.Key
+			kind Kind
+		}{{"minecraft:pathfinding/powder_snow", Snow}, {"minecraft:pathfinding/damaging", Thorns}, {"minecraft:pathfinding/sticky", Sticky}, {"minecraft:pathfinding/rails", Rail}} {
+			if tagged(w.tag) {
+				return always(w.kind)
+			}
+		}
+		switch b.Class {
+		case "PowderSnowBlock", "CactusBlock", "SweetBerryBushBlock", "HoneyBlock":
+			return t.plain
+		}
+	}
 	switch b.Class {
 	case "PowderSnowBlock":
 		return always(Snow)
@@ -118,7 +133,7 @@ func (t *Terrain) classify(b *registry.Block, id registry.ID) func(registry.Stat
 	switch {
 	case tagged("minecraft:trapdoors"):
 		return always(Trapdoor)
-	case tagged("minecraft:rails"):
+	case tagged("minecraft:rails") && !named:
 		return always(Rail)
 	case tagged("minecraft:leaves"):
 		return always(Leaves)

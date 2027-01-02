@@ -3,9 +3,10 @@ package manage
 import "strings"
 
 const (
-	discover  = "rpc.discover"
-	openRPC   = "1.3.2"
-	rpcSchema = "3.0.0" // of what Minecraft 26.2 offers; the older ones have the same methods
+	discover = "rpc.discover"
+	openRPC  = "1.3.2"
+
+	protocol26_2, protocol26_3 = 776, 777
 )
 
 type fields map[string]any
@@ -18,7 +19,7 @@ func typed(name string) fields {
 		return fields{"type": "array", "items": typed(item)}
 	}
 	switch name {
-	case "string", "integer", "boolean":
+	case "string", "integer", "number", "boolean":
 		return fields{"type": name}
 	}
 	return fields{"$ref": "#/components/schemas/" + name}
@@ -48,6 +49,7 @@ func schemas() fields {
 
 // notifications are what clients hear, with the name and the type of what comes along.
 var notifications = []struct{ name, about, param, takes string }{
+	{"server/started", "The server has started", "", ""},
 	{"server/stopping", "The server stops", "", ""},
 	{"server/saving", "Saving has begun", "", ""},
 	{"server/saved", "Everything is saved", "", ""},
@@ -66,6 +68,24 @@ var notifications = []struct{ name, about, param, takes string }{
 	{"gamerules/updated", "A game rule has another value", "gamerule", "typed_game_rule"},
 }
 
+// upgrades are heard since 26.3.
+var upgrades = []struct{ name, about, param, takes string }{
+	{"world/upgrade_started", "A world of an older version gets its new folders", "", ""},
+	{"world/upgrade_progress", "How much of that is done", "progress", "number"},
+	{"world/upgrade_finished", "The world has its new folders", "", ""},
+	{"world/upgrade_failed", "The world keeps its old folders", "reason", "string"},
+}
+
+func (v Version) schema() string {
+	switch {
+	case v.Protocol >= protocol26_3:
+		return "3.1.0"
+	case v.Protocol == protocol26_2:
+		return "3.0.0"
+	}
+	return "2.0.0"
+}
+
 // schema describes all of this in the form of OpenRPC.
 func (s *Server) schema() any {
 	params := func(name, takes string) []fields {
@@ -79,11 +99,15 @@ func (s *Server) schema() any {
 		m := methods[name]
 		list = append(list, fields{"name": m.name, "description": m.about, "params": params(m.param, m.takes), "result": fields{"name": m.result, "schema": typed(m.gives)}})
 	}
-	for _, n := range notifications {
+	heard := notifications
+	if s.Version.Protocol >= protocol26_3 {
+		heard = append(heard[:len(heard):len(heard)], upgrades...)
+	}
+	for _, n := range heard {
 		list = append(list, fields{"name": notification + n.name, "description": n.about, "params": params(n.param, n.takes)})
 	}
 	return fields{
-		"openrpc": openRPC, "info": fields{"title": "Minecraft Server JSON-RPC", "version": rpcSchema},
+		"openrpc": openRPC, "info": fields{"title": "Minecraft Server JSON-RPC", "version": s.Version.schema()},
 		"methods": list, "components": fields{"schemas": schemas()},
 	}
 }

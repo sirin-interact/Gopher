@@ -96,6 +96,20 @@ public final class Herder extends JavaPlugin {
 
     private final List<String> wrong = new ArrayList<>();
 
+    /** The file of a player has to come soon, without a save of the worlds. */
+    private void writes(Player who, Runnable save) {
+        java.io.File root = new java.io.File(Bukkit.getWorldContainer(), "world");
+        String name = who.getUniqueId() + ".dat";
+        List<java.io.File> places = List.of(new java.io.File(root, "players/data/" + name), new java.io.File(root, "playerdata/" + name));
+        places.forEach(java.io.File::delete);
+        save.run();
+        long end = System.nanoTime() + 20_000_000_000L;
+        while (places.stream().noneMatch(java.io.File::isFile) && System.nanoTime() < end) {
+            java.util.concurrent.locks.LockSupport.parkNanos(20_000_000);
+        }
+        check(places.stream().anyMatch(java.io.File::isFile), "the file of " + who.getName() + " is missing");
+    }
+
     private void same(Object want, Object got, String what) {
         if (!Objects.equals(want, got)) {
             wrong.add(what + " is " + got + ", not " + want);
@@ -556,7 +570,8 @@ public final class Herder extends JavaPlugin {
         alice.setAffectsSpawning(false);
         check(!alice.getAffectsSpawning(), "monsters still appear because of Alice");
         alice.setAffectsSpawning(true);
-        alice.saveData();
+        writes(alice, alice::saveData);
+        writes(alice, Bukkit::savePlayers);
         alice.openVirtualSign(io.papermc.paper.math.Position.block(1, 200, 1), org.bukkit.block.sign.Side.FRONT);
         same(null, alice.getFishHook(), "the bobber of Alice");
         var pearl = alice.launchProjectile(org.bukkit.entity.EnderPearl.class);
