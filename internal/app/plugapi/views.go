@@ -96,6 +96,8 @@ var views = map[string]view{
 		}
 		return nbt.NewCompound().Put("target", idOf(o))
 	}},
+	"podium": {podiumView, setPodium},
+	"limbs":  {get: limbsView},
 	"walks": {get: func(a *API, e *entity.Entity) any {
 		if !a.game.Entities.Walks(e) {
 			return nil

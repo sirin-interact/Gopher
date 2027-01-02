@@ -63,7 +63,8 @@ type dragonMind struct {
 	breaths int32
 	heals   *entity.Entity // the crystal that heals it
 	target  entity.ID
-	cloud   entity.ID // of its breath
+	cloud   entity.ID  // of its breath
+	podium  *geom.Vec3 // where it lands for a plugin
 }
 
 // newDragon returns nil when somebody objects.
