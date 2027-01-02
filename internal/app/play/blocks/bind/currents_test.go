@@ -190,3 +190,52 @@ func TestPluginsHearOfWeights(t *testing.T) {
 		}
 	})
 }
+
+// Ice that breaks is no change by the one who stands on it. It asks for itself and for all that is beside it, as Paper 26.4.1 does.
+func TestPluginsHearOfIceThatBreaks(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		if d.ID("minecraft:block", "minecraft:brittle_ice") == registry.None {
+			t.Skip("no brittle ice")
+		}
+		at := geom.BlockPos{X: 2, Y: 1, Z: 2}
+		const north, south, west, east = "2,1", "2,3", "1,2", "3,2"
+		for _, kept := range []string{"", "2,2", north} {
+			g := newGame(t, d)
+			g.rules["minecraft:mob_griefing"] = 1
+			for x := range int32(5) {
+				for z := range int32(5) {
+					g.put(geom.BlockPos{X: x, Y: 1, Z: z}, "brittle_ice[age=3]")
+				}
+			}
+			g.put(geom.BlockPos{X: 3, Y: 1, Z: 2}, "brittle_ice[age=1]")
+			var heard []string
+			g.bus.On(event.KindEntityChangeBlock, func(event.Event) { heard = append(heard, "change") })
+			g.bus.On(event.KindBlockFade, func(e event.Event) {
+				x := e.(*event.BlockFade)
+				where := fmt.Sprintf("%d,%d", x.Block.X, x.Block.Z)
+				heard, x.Cancelled = append(heard, where), where == kept
+			})
+			g.tick()
+			cow := g.ents.Spawn(g.level, d.ID("minecraft:entity_type", "minecraft:cow"), geom.Vec3{X: 2.5, Y: 2, Z: 2.5}, "COMMAND")
+			cow.Body.OnGround = true
+			g.blocks.Step(g.level, at, cow)
+			if want := []string{"2,2", north, south, west, east}; !slices.Equal(heard, want) {
+				t.Errorf("without %q: plugins hear of %v, want %v", kept, heard, want)
+			}
+			for x := range int32(5) {
+				for z := range int32(5) {
+					where, want := fmt.Sprintf("%d,%d", x, z), "brittle_ice[age=3]"
+					switch {
+					case where == east:
+						want = "brittle_ice[age=2]"
+					case where != kept && slices.Contains([]string{"2,2", north, south, west}, where):
+						want = "air"
+					}
+					if now, _ := g.world.Get(geom.BlockPos{X: x, Y: 1, Z: z}); now != g.state(want) {
+						t.Errorf("without %q: %s at %s, want %s", kept, d.AppendState(nil, now), where, want)
+					}
+				}
+			}
+		}
+	})
+}

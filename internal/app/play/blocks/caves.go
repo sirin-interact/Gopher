@@ -14,10 +14,7 @@ import (
 
 // --- brittle ice ----------------------------------------------------------------------------------------------------
 
-const (
-	crackEvery = 24   // ticks
-	mostBroken = 1024 // blocks of ice that one crack may take along
-)
+const crackEvery = 24 // ticks
 
 // treadArea is where the feet are of whoever stands on a block, or on a carpet upon it.
 var treadArea = geom.AABB{Min: geom.Vec3{Y: 1}, Max: geom.Vec3{X: 1, Y: 1.25, Z: 1}}
@@ -57,42 +54,37 @@ func tickBrittle(l *level, p pos, s state) {
 
 // crack brings ice one step closer to its end. It has to be stood on for a while until the next one.
 func (l *level) crack(p pos, s state, by being) {
-	next := l.riper(s, 1)
-	if next == s {
-		next = block.Air
-	}
-	hears := l.b.env.Listener
-	if hears.Touching(by, l.place(p, s), next) && l.get(p) == s && hears.Becoming(l.place(p, s), next, Fades, p) && l.get(p) == s {
+	if next := l.riper(s, 1); next == s {
+		l.shatter(p, s)
+	} else if l.b.env.Listener.Touching(by, l.place(p, s), next) && l.get(p) == s && l.fades(p, s, next) {
 		l.sound(p, l.b.sounds.IceCrack, 1, 1, 0)
-		if next == block.Air {
-			l.shatter(p)
-		} else {
-			l.set(p, next, notify)
-		}
+		l.set(p, next, notify)
 	}
 	if now := l.get(p); l.kind(now) == l.kind(s) {
 		l.schedule(p, now, crackEvery)
 	}
 }
 
-// shatter breaks ice. What is beside it cracks, and breaks too when it was about to.
-func (l *level) shatter(p pos) {
-	ice := l.kind(l.get(p))
-	broken := []pos{p}
-	for i := 0; i < len(broken) && i < mostBroken; i++ {
-		if l.kind(l.get(broken[i])) != ice {
+func (l *level) fades(p pos, s, to state) bool {
+	return l.b.env.Listener.Becoming(l.place(p, s), to, Fades, p) && l.get(p) == s
+}
+
+// shatter breaks ice. What is beside it cracks, or breaks too when it was about to, but takes nothing along. Listeners may keep each of them.
+func (l *level) shatter(p pos, s state) {
+	if l.fades(p, s, block.Air) {
+		l.sound(p, l.b.sounds.IceCrack, 1, 1, 0)
+		l.destroy(p, false)
+	}
+	for side := geom.Down; side <= geom.East; side++ {
+		at := block.Next(p, side)
+		beside := l.get(at)
+		if l.kind(beside) != l.kind(s) {
 			continue
 		}
-		l.destroy(broken[i], false)
-		for side := geom.Down; side <= geom.East; side++ {
-			at := block.Next(broken[i], side)
-			if s := l.get(at); l.kind(s) != ice {
-				continue
-			} else if next := l.riper(s, 1); next != s {
-				l.set(at, next, notify)
-			} else {
-				broken = append(broken, at)
-			}
+		if next := l.riper(beside, 1); next != beside {
+			l.turn(at, beside, next, Fades, at)
+		} else if l.fades(at, beside, block.Air) {
+			l.destroy(at, false)
 		}
 	}
 }
