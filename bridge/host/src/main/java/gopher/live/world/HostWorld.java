@@ -878,9 +878,14 @@ public abstract class HostWorld implements World {
         return blocks == null ? Set.of() : blocks.getValues();
     }
 
+    /**
+     * Where worlds have clocks, one without days always has a full moon, although a clock goes on in the end. Before that
+     * its time counted.
+     */
     @Override
     public MoonPhase getMoonPhase() {
-        return MoonPhase.getPhase(getFullTime() / DAY);
+        return isFixedTime() && field("defaultClock") instanceof String
+                ? MoonPhase.FULL_MOON : MoonPhase.getPhase(getFullTime() / DAY);
     }
 
     @Override
