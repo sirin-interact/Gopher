@@ -134,6 +134,8 @@ func (g *Game) refuse(e *entity.Entity, err error) {
 	}
 }
 
+const sentBack = "UNKNOWN" // the API has no word for it
+
 // putBack lets go of somebody who has waited in a portal, on firm ground because there may be lava below it.
 func (g *Game) putBack(p *person, portal geom.BlockPos) {
 	l := p.session.Level()
@@ -142,7 +144,7 @@ func (g *Game) putBack(p *person, portal geom.BlockPos) {
 			from := geom.BlockPos{X: portal.X + way.X, Y: portal.Y, Z: portal.Z + way.Z}
 			at, _, ok := g.entities.BesideAnchor(l.Index, from)
 			if spot := from.Foot(); ok && (at.X != spot.X || at.Z != spot.Z) { // else there is nothing beside it
-				p.session.Teleport(session.Place{Level: l, Pos: at, Rot: p.body.Body.Rot}, entities.ThroughEnd)
+				p.session.Teleport(session.Place{Level: l, Pos: at, Rot: p.body.Body.Rot}, sentBack)
 				return
 			}
 		}

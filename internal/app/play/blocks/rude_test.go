@@ -153,7 +153,7 @@ func (x *rude) Ringing(at Place, _ geom.Face, by *entity.Entity) bool {
 func (x *rude) Blessing(at Place, e *entity.Entity, _ *Blessing) bool {
 	return x.hears("Blessing", at, e)
 }
-func (x *rude) Opening(l *tick.Level, by *entity.Entity, _ bool, _ *[]Change) bool {
+func (x *rude) Opening(l *tick.Level, by *entity.Entity, _ Doorway, _ *[]Change) bool {
 	return x.hears("Opening", Place{Level: l, Pos: Nowhere}, by)
 }
 func (x *rude) Storing(p Player, at Place, _ *item.Stack) bool { return x.player("Storing", at, p) }

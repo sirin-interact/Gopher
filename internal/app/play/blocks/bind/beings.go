@@ -75,7 +75,7 @@ func NewBeings(d *registry.Data, ents *entities.Entities, others Others, seed ui
 		class := d.Entities[i].Class
 		switch {
 		case strings.HasPrefix(class, "Minecart"), strings.HasSuffix(class, "Boat"), strings.HasSuffix(class, "Raft"),
-			class == "FallingBlockEntity", class == "PrimedTnt", class == "EndCrystal":
+			class == "PrimedTnt", class == "EndCrystal":
 			b.solid[i] = true
 		}
 		b.light[i] = class == "Bat"
@@ -98,6 +98,13 @@ func (b *Beings) InPortal(e *entity.Entity, at blocks.Place) {
 	if _, ok := e.Logic.(*entities.Bobber); !ok && !entities.Bound(e) {
 		b.Others.InPortal(e, at)
 	}
+}
+
+func (b *Beings) PlayerOf(e *entity.Entity) blocks.Player {
+	if p, ok := e.Logic.(*entities.Player); ok && b.hands != nil {
+		return b.hands.Of(p)
+	}
+	return nil
 }
 
 func (b *Beings) Describe(e *entity.Entity) blocks.Being {

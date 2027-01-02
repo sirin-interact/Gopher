@@ -39,6 +39,37 @@ func beesIn(e blockEntity) []any {
 	return nil
 }
 
+// readBees leaves out the bees of a command that lack a known kind or their times, and writes the kinds of the others in full.
+func (b *Blocks) readBees(saved *nbt.Compound) {
+	list, ok := saved.List("bees")
+	if !ok || list.Kind != nbt.CompoundKind {
+		return
+	}
+	bees := make([]any, 0, len(list.Items))
+	for _, x := range list.Items {
+		inside := x.(*nbt.Compound)
+		bee, _ := inside.Compound("entity_data")
+		name, _ := bee.String("id")
+		id := key.Full(name)
+		_, waits := inside.Int32("ticks_in_hive")
+		_, stays := inside.Int32("min_ticks_in_hive")
+		if !waits || !stays || b.entityNamed(id) == registry.None {
+			continue
+		}
+		bee.Put("id", string(id))
+		bees = append(bees, inside)
+	}
+	saved.Put("bees", nbt.NewList(nbt.CompoundKind, bees...))
+}
+
+// roomIn is how many bees a hive takes in, which plugins can change.
+func roomIn(e blockEntity) int {
+	if room, ok := e.Extra.Int32("Gopher.MaxEntities"); ok {
+		return int(room)
+	}
+	return hiveRoom
+}
+
 // beesFly reports whether bees leave the hive at p by themselves now.
 func (l *level) beesFly(p pos) bool { return !l.grants(l.b.says.hives, p) }
 
@@ -59,7 +90,7 @@ func (b *Blocks) EnterHive(l *tick.Level, at geom.BlockPos, bee *nbt.Compound, s
 	lvl.ensureEntity(at, s)
 	e := lvl.entity(at)
 	bees := beesIn(e)
-	if e == nil || len(bees) >= hiveRoom {
+	if e == nil || len(bees) >= roomIn(e) {
 		return false
 	}
 	bee = bee.Clone()
@@ -122,7 +153,7 @@ func (l *level) letOut(p pos, e blockEntity, inside *nbt.Compound, worked bool, 
 	setBees(e, slices.DeleteFunc(slices.Clone(beesIn(e)), func(x any) bool { return x == any(inside) }))
 	bee, _ := inside.Compound("entity_data")
 	name, _ := bee.String("id")
-	if !l.b.data.Tagged("minecraft:entity_type", "minecraft:beehive_inhabitors", l.b.entityNamed(key.Key(name))) {
+	if !l.b.data.Tagged("minecraft:entity_type", "minecraft:beehive_inhabitors", l.b.entityNamed(key.Full(name))) {
 		return true // items can hold anything
 	}
 	bee = l.outOf(p, e, inside, bee)

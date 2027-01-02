@@ -65,6 +65,8 @@ type Options struct {
 	// These replace the usual messages when they are set.
 	Throttled, TooManyPackets text.Text
 
+	PacketIndex *frame.PacketIndex // optional, shared by all PLAY encoders
+
 	// Tunnel may put something between a new connection and the server. It returns nil to leave the connection alone.
 	Tunnel func(context.Context, Socket, netip.AddrPort) (Tunnel, error)
 
@@ -167,6 +169,7 @@ func New(o Options) (*Network, error) {
 	if n.frames, err = frame.NewEncoder(o.Level); err != nil {
 		return nil, fmt.Errorf("network: %w", err)
 	}
+	n.frames.TrackPackets(o.PacketIndex)
 	if n.reconfigure, err = n.encode(&out.Reconfigure{}); err != nil {
 		return nil, err
 	}

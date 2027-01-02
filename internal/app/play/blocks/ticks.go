@@ -283,6 +283,7 @@ func (b *Blocks) runBlockEntities(*tick.Tick) {
 		b.each((*level).wakeAll)
 	}
 	b.each((*level).stretchLids)
+	b.each((*level).takePens)
 	b.each((*level).runTickers)
 }
 

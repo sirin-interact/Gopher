@@ -237,7 +237,7 @@ func (s *Entities) finishOneOf(e *entity.Entity, l *tick.Level, why Reason, lot 
 		biome = c.Biome(at.X, at.Y, at.Z)
 	}
 	s.pickBreed(e.Type, biome, l, at, e.Extra)
-	hard := s.harshness(l, at)
+	hard := s.Harshness(l, at)
 	switch x := m.Nature.(type) {
 	case *Sheep:
 		x.Color = s.wool(biome)
@@ -293,8 +293,8 @@ func (s *Entities) one(name key.Key) item.Stack {
 	return item.Stack{Item: id, Count: 1}
 }
 
-// harshness returns how much a place favours strong monsters, from 0 to 1.
-func (s *Entities) harshness(l *tick.Level, at geom.BlockPos) float32 {
+// Harshness returns how much a place favours strong monsters, from 0 to 1.
+func (s *Entities) Harshness(l *tick.Level, at geom.BlockPos) float32 {
 	return min(max((s.adversity(l, at)-2)/2, 0), 1)
 }
 
@@ -388,7 +388,7 @@ func (s *Entities) charms(m *Mob, harsh float32) {
 	m.Gear[MainHand] = forge(s, m.Gear[MainHand], harsh)
 	for i := Feet; i <= Head; i++ {
 		if m.Gear[i].Count > 0 && s.rand.Float32() < armorMagic*harsh {
-			m.Gear[i] = s.imbue(m.Gear[i], harsh)
+			m.Gear[i] = s.imbue(ofMonster, m.Gear[i], harsh)
 		}
 	}
 }

@@ -38,6 +38,7 @@ type tread struct {
 	air   float64 // blocks it has fluttered
 	beat  float64 // of these at which its wings are heard next
 	wet   bool
+	rides bool
 }
 
 // noise tells what a being does where it is.
@@ -101,15 +102,18 @@ func (s *Entities) tread(r *room, e *entity.Entity, l *Living) {
 	was, flat, known := t.goes(b.Pos, s.listened)
 	wet := l.fluids.Water > 0
 	entered := wet && !t.wet
-	t.wet = wet
-	if !known || flat > leapLength || e.Vehicle != 0 || l.Dead() {
+	if t.wet = wet; t.rides { // nobody falls out of a saddle
+		was.Y = b.Pos.Y
+	}
+	t.rides = e.Vehicle != 0
+	if !known || flat > leapLength || t.rides || l.Dead() {
 		t.drop = 0
 		return
 	}
 	switch {
 	case entered:
 		s.treads(r, e, noise.Splash)
-	case b.OnGround && t.drop > 0:
+	case b.OnGround && (t.drop > 0 || was.Y > b.Pos.Y && !wet): // also after a single tick
 		s.treads(r, e, s.comesDown(r, e))
 	case e.Flag(s.known.flags, flagGliding) && s.clock%glideEvery == 0:
 		s.treads(r, e, noise.Glide)

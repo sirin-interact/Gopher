@@ -304,6 +304,71 @@ func TestStepsAreCounted(t *testing.T) {
 	})
 }
 
+// Measured with a sensor three blocks beside them.
+func TestShortFallsAreHeard(t *testing.T) {
+	inTheWool(t, func(t *testing.T, b *lab, ground *woolenGround) {
+		for _, high := range []float64{0, 0.01, 0.05, 0.3} {
+			e, _ := b.put("cow", 0.5, 64+high, 0.5)
+			ground.heard = nil
+			b.pass(20)
+			equal(t, fmt.Sprintf("a cow %g above the ground is heard", high), slices.Contains(ground.heard, noise.HitGround), high > 0)
+			b.exit(e, entity.Discarded)
+		}
+		b.blocks.Fill(0, 64, 8, 0, 64, 8, "rail")
+		for _, c := range []struct {
+			kind string
+			high float64
+			z    float64
+			want bool
+		}{{"minecart", 0.3, 4.5, true}, {"chest_minecart", 1, 4.5, true}, {"oak_boat", 1, 4.5, false}, {"minecart", 0.5, 8.5, false}} {
+			e := b.launch(c.kind, 0.5, 64+c.high, c.z)
+			ground.heard = nil
+			b.pass(20)
+			equal(t, fmt.Sprintf("a %s %g above the ground at %g is heard", c.kind, c.high, c.z), slices.Contains(ground.heard, noise.HitGround), c.want)
+			b.exit(e, entity.Discarded)
+		}
+		b.blocks.Fill(0, 64, 4, 0, 64, 4, "white_carpet")
+		e := b.DropItem(b.level, geom.Vec3{X: 0.5, Y: 64.0625, Z: 4.5}, geom.Vec3{}, b.stack("stone", 1), 1000)
+		b.pass(40)
+		b.blocks.Fill(0, 64, 4, 0, 64, 4, "air")
+		ground.heard = nil
+		b.pass(20)
+		equal(t, "an item is heard whose carpet is taken away", slices.Contains(ground.heard, noise.HitGround), true)
+		b.exit(e, entity.Discarded)
+	})
+}
+
+// Measured: no landing is heard under water, none after a teleport and none of who gets off.
+func TestQuietLandings(t *testing.T) {
+	inTheWool(t, func(t *testing.T, b *lab, ground *woolenGround) {
+		quiet := func(what string, e *entity.Entity, change func()) {
+			b.pass(3)
+			change()
+			ground.heard = nil
+			b.pass(80)
+			equal(t, what+" is on the ground", e.Body.OnGround && e.Body.Pos.Y == 64, true)
+			equal(t, what+" is heard", slices.Contains(ground.heard, noise.HitGround), false)
+			b.exit(e, entity.Discarded)
+		}
+		nothing := func() {}
+		b.blocks.Fill(-1, 64, 11, 1, 66, 13, "glass")
+		b.blocks.Fill(0, 64, 12, 0, 66, 12, "water")
+		husk, _ := b.put("husk", 0.5, 65.2, 12.5)
+		quiet("a husk in water", husk, nothing)
+		stand := b.deepStand(0.5, 12.5)
+		quiet("an armor stand in water", stand, func() { b.Move(stand, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 65.2, Z: 12.5}}) })
+		quiet("a minecart in water", b.launch("minecart", 0.5, 65.2, 12.5), nothing)
+		b.blocks.Put(0, 64, 4, "stone")
+		cow, _ := b.put("cow", 0.5, 65, 4.5)
+		quiet("a cow that is sent down", cow, func() { b.Move(cow, Place{Level: b.level, Pos: geom.Vec3{X: 2.5, Y: 64, Z: 4.5}}) })
+		horse, _ := b.put("horse", 8.5, 64, 4.5)
+		rider, _ := b.put("husk", 8.5, 64, 4.5)
+		b.Ride(rider, horse)
+		quiet("who gets off a horse", rider, func() { b.Dismount(rider) })
+		b.exit(horse, entity.Discarded)
+	})
+}
+
 // TestThingsAreHeard when they come down.
 func TestThingsAreHeard(t *testing.T) {
 	inTheWool(t, func(t *testing.T, b *lab, ground *woolenGround) {

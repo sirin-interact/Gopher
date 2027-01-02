@@ -331,8 +331,8 @@ func (c crowd) Teleporting(p *session.Player, to *session.Place, cause string) b
 }
 
 func (c crowd) sending(p *session.Player, to *session.Place, cause string) bool {
-	if cause == entities.ThroughNether || cause == entities.ThroughEnd || !c.bus.Wants(event.KindPlayerTeleport) {
-		return true // portals have an event of their own
+	if !c.bus.Wants(event.KindPlayerTeleport) {
+		return true
 	}
 	body := p.Body()
 	e := event.PlayerTeleport{P: idOf(body), From: at(int32(p.Level().Index), body.Body.Pos, body.Body.Rot),
