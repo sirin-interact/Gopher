@@ -1,6 +1,7 @@
 package game
 
 import (
+	"fmt"
 	"math"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
@@ -9,6 +10,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 // mayTouch reports whether a player may use and change a block: nobody beyond the border, and only operators near the spawn.
@@ -95,10 +98,40 @@ func (g *Game) untouchable(p *person, m *in.UseOn) bool {
 	if m.Face > geom.East || !g.blocks.Reaches(p.hand, m.Pos) || g.mayTouch(p.body, m.Pos) || g.opensSign(p, m.Pos) {
 		return false
 	}
+	g.saysNo(p, m.Pos, true)
 	g.showBlock(p, m.Pos)
 	g.showBlock(p, block.Next(m.Pos, m.Face))
 	p.screen.Resend()
 	return true
+}
+
+// undiggable tells somebody who begins to dig near the spawn why nothing comes of it. It reports false when there is nothing to tell.
+func (g *Game) undiggable(p *person, at geom.BlockPos) bool {
+	return g.blocks.Reaches(p.hand, at) && g.saysNo(p, at, false)
+}
+
+// saysNo tells a player why it may not click a block or dig it. It reports false when the player may, or when the game has no words for it, as up to 1.21.11.
+func (g *Game) saysNo(p *person, at geom.BlockPos, clicks bool) bool {
+	l := g.entities.Level(p.body.Entity)
+	switch {
+	case l == nil || g.data.Version.Protocol < protocol26_1:
+		return false
+	case g.protects(l, p.body, at):
+		p.body.Tell(refusal("build.spawn_protection", nbt.NewList(nbt.String, fmt.Sprintf("%d, %d, %d", at.X, at.Y, at.Z))), true)
+	case clicks && !g.land(l).holds(at): // the game calls that too high
+		p.body.Tell(refusal("build.tooHigh", nbt.NewList(nbt.Int, l.Dim.MinY+l.Dim.Height()-1)), true)
+	default:
+		return false
+	}
+	return true
+}
+
+func refusal(word string, with *nbt.List) text.Text {
+	c := nbt.NewCompound().Put("translate", word).Put("color", "red")
+	if with != nil {
+		c.Put("with", with)
+	}
+	return text.Text{Value: c}
 }
 
 // opensSign is an exception that the settings can make for signs near the spawn.

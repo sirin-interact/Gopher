@@ -243,6 +243,10 @@ func (g *Game) dig(p *person, m in.Dig) {
 			g.showBlock(p, m.Pos)
 			return
 		}
+		if g.undiggable(p, m.Pos) {
+			g.blocks.StopDigging(p.hand)
+			return
+		}
 		g.blocks.Dig(p.hand, &m)
 	default:
 		g.blocks.Dig(p.hand, &m)
