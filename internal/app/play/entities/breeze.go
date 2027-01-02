@@ -165,11 +165,17 @@ func (s *Entities) breezeSings(e *entity.Entity, name key.Key) {
 	}
 }
 
+// breezeStands reports whether a breeze may begin something, which it does not while a plugin has put it into another pose.
+func (t *thought) breezeStands() bool {
+	pose, types := t.e.Body.Pose, t.w.s.Types
+	return pose == t.w.s.known.standing || !t.e.Posed && (pose == types.Pose("sliding") || pose == types.Pose("shooting") || pose == types.Pose("inhaling") || pose == types.Pose("long_jumping"))
+}
+
 // breezeShoots makes a breeze stand still and shoot a wind charge. In boats and carts it does nothing else.
 func breezeShoots(rank int8) goal {
 	return goal{rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
 		x, o := t.m.Nature.(*Breeze), t.prey()
-		if o == nil || x.cool > 0 || x.busy || !x.slid && t.e.Vehicle == 0 || !t.breezeReaches(o) {
+		if o == nil || x.cool > 0 || x.busy || !x.slid && t.e.Vehicle == 0 || !t.breezeReaches(o) || !t.breezeStands() {
 			return false
 		}
 		x.cool, x.wait, x.shot = breezeCycle, breezeInhales, false
@@ -249,7 +255,7 @@ func breezeSlides(rank int8) goal {
 	return goal{rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
 		x, o, rides := t.m.Nature.(*Breeze), t.prey(), t.e.Vehicle != 0
 		switch {
-		case x.busy || x.tries > 0:
+		case x.busy || x.tries > 0 || !t.breezeStands():
 			return false
 		case o == nil:
 			if !rides && !t.b.OnGround && t.m.fluids.Water <= 0 {
@@ -319,7 +325,7 @@ func breezeSlides(rank int8) goal {
 func breezeLeaps(rank int8) goal {
 	return goal{rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
 		x, o, im := t.m.Nature.(*Breeze), t.prey(), &t.m.fluids
-		if o == nil || t.e.Vehicle != 0 || !t.b.OnGround && im.Water <= 0 && im.Lava <= 0 || !x.leaps && (!x.slid || x.rests > 0 || t.breezeReaches(o)) {
+		if o == nil || t.e.Vehicle != 0 || !t.b.OnGround && im.Water <= 0 && im.Lava <= 0 || !x.leaps && (!x.slid || x.rests > 0 || t.breezeReaches(o)) || !t.breezeStands() {
 			return false
 		}
 		far := between(o.Body.Pos, t.b.Pos)

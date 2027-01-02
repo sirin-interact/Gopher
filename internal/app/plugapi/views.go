@@ -39,6 +39,7 @@ var views = map[string]view{
 	"cast":     {get: castView},
 	"luck":     {luckView, setLuck},
 	"friction": {frictionView, setFriction},
+	"stance":   {stanceView, setStance},
 	"exempt":   {get: exemptView},
 	"inPeace":  {inPeaceView, setInPeace},
 	"rolls": {func(_ *API, e *entity.Entity) any {
@@ -414,6 +415,26 @@ func roamsView(_ *API, e *entity.Entity) any {
 func setRoams(_ *API, e *entity.Entity, v *nbt.Compound) bool {
 	on, ok := v.Bool(theValue)
 	return ok && entities.SetRoams(e, on)
+}
+
+// stanceView is the pose of anything, and whether it keeps it.
+func stanceView(_ *API, e *entity.Entity) any {
+	return nbt.NewCompound().Put("pose", int32(e.Body.Pose)).PutBool("fixed", e.Posed)
+}
+
+// setStance gives something a pose. Without one a player stands as the game wants again.
+func setStance(a *API, e *entity.Entity, v *nbt.Compound) bool {
+	if v.Len() == 0 {
+		a.game.Entities.Unpose(e)
+		return true
+	}
+	pose, ok := v.Int32("pose")
+	fixed, _ := v.Bool("fixed")
+	if !ok || pose < 0 || pose > 0xFF {
+		return false
+	}
+	a.game.Entities.Pose(e, uint8(pose), fixed)
+	return true
 }
 
 func hungerView(_ *API, e *entity.Entity) any {

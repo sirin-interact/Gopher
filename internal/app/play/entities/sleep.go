@@ -132,15 +132,15 @@ func (s *Entities) getsUp(p *Player, then int) {
 		return
 	}
 	p.sleeps, p.slept, p.rose = false, 0, p.Age
+	if alive(p.Entity) {
+		s.show(p.Entity, &out.Animation{ID: int32(p.ID), Code: out.WakeUp})
+		s.setPose(p.Entity, s.known.standing) // whoever hears of it finds the player asleep
+	}
 	p.Entity.Set(s.known.sleepsAt, nil)
 	if !alive(p.Entity) {
 		return
 	}
-	s.show(p.Entity, &out.Animation{ID: int32(p.ID), Code: out.WakeUp})
 	r := s.roomOf(p.Entity)
-	if !p.Dead() {
-		s.setPose(p.Entity, s.known.standing)
-	}
 	if then == upThere {
 		p.put = true
 		return

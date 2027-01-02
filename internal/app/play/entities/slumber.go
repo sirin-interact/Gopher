@@ -214,14 +214,22 @@ func liesDown(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 
 // rest shows whether a villager sleeps.
 func (x *Villager) rest(s *Entities, e *entity.Entity) {
-	pose := s.known.standing
 	if x.slumber.asleep {
-		pose = s.known.sleeping
+		s.poses(e, e.Logic.(*Mob), s.known.sleeping)
 		e.Set(s.known.sleepsAt, &x.slumber.bed)
 	} else {
+		s.poses(e, e.Logic.(*Mob), s.known.standing)
 		e.Set(s.known.sleepsAt, nil)
 	}
-	s.poses(e, e.Logic.(*Mob), pose)
+}
+
+// Sleeps reports whether a being sleeps somewhere, whatever pose a plugin gives it.
+func (s *Entities) Sleeps(e *entity.Entity) bool {
+	if int(s.known.sleepsAt) >= len(e.Meta) {
+		return false
+	}
+	at, _ := e.Meta[s.known.sleepsAt].(*geom.BlockPos)
+	return at != nil
 }
 
 // Rouse gets a villager out of a bed that somebody else wants. It returns false when none lies there.
@@ -314,23 +322,21 @@ func (s *Entities) LieDown(e *entity.Entity, at geom.BlockPos) bool {
 		liesDown(s, e, e.Logic.(*Mob), &deed{at: middle(at)})
 		return x.slumber.asleep
 	}
+	s.setPose(e, s.known.sleeping)
 	e.Set(s.known.sleepsAt, &at)
-	e.Replace(s.known.pose, s.known.sleeping)
-	edit(e, func(b *entity.Body) { b.Pose = s.known.sleeping })
 	return true
 }
 
 // GetUp ends LieDown.
 func (s *Entities) GetUp(e *entity.Entity) bool {
-	if e.Body.Pose != s.known.sleeping || s.known.sleeping == 0 {
+	if LivingOf(e) == nil || !s.Sleeps(e) {
 		return false
 	}
 	if x := villagerOf(e); x != nil && x.slumber.asleep {
 		leavesBed(s, e, e.Logic.(*Mob), nil)
 		return true
 	}
-	e.Replace(s.known.sleepsAt, nil)
-	e.Replace(s.known.pose, s.known.standing)
-	edit(e, func(b *entity.Body) { b.Pose = s.known.standing })
+	s.setPose(e, s.known.standing)
+	e.Set(s.known.sleepsAt, nil)
 	return true
 }

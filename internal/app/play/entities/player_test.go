@@ -579,7 +579,7 @@ func TestDeathAndRespawn(t *testing.T) {
 	b.SetSneaking(p, true)
 	b.pass(1)
 	b.Hurt(p.Entity, b.Damage("minecraft:cactus"), 500)
-	if !p.Dead() || p.Body.Pose != b.known.dying {
+	if !p.Dead() || p.Body.Pose != b.known.crouching { // clients let players fall over by themselves
 		t.Fatalf("health %v, pose %d", p.Health, p.Body.Pose)
 	}
 	items, orbs := b.things()
