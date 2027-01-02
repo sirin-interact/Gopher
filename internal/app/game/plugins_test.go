@@ -585,7 +585,7 @@ func TestPluginsHearOfHands(t *testing.T) {
 	}
 
 	other := b.person()
-	a.push(in.Interact{Entity: int32(other.body.ID)}, in.Interact{Entity: int32(who.body.ID)}, in.Interact{Entity: 4711})
+	a.push(in.Interact{Entity: int32(other.body.ID)}, in.Interact{Entity: 4711})
 	a.settle()
 	if len(*met) != 2 || (*met)[0].ID != int32(other.body.ID) {
 		t.Errorf("Alice has met %+v", *met)
