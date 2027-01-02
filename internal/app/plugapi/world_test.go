@@ -26,6 +26,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
+	"github.com/sirin-interact/gopher/internal/domain/weather"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/offheap"
 )
@@ -367,6 +368,21 @@ func TestChunksCountWhenTheyComeAndGo(t *testing.T) {
 }
 
 // A chunk that plugins do not want to have saved comes back as it was before, so the copies of its blocks are old.
+// TestWarmthOfPlaces: plugins get the temperature with the height, as on Paper, and so can tell whether it snows.
+func TestWarmthOfPlaces(t *testing.T) {
+	r := newRig(t)
+	r.api.data.Reg[biomeRegistry].Values = []*nbt.Compound{nbt.NewCompound().PutBool("has_precipitation", true).Put("temperature", float32(0.25))}
+	forest := weather.Climate{Wet: true, Warmth: 0.25}
+	for _, p := range []geom.BlockPos{{X: 3, Y: 20, Z: 5}, {X: 3, Y: 47, Z: 5}, {X: 3, Y: 300, Z: 5}, {X: 3, Y: -400, Z: 5}} {
+		if got, err := r.api.Core().BlockWarmth(0, p); err != nil || got != forest.At(p.X, p.Y, p.Z, 63) {
+			t.Errorf("at %v it is %v, %v", p, got, err)
+		}
+	}
+	if low, high := forest.At(3, 20, 5, 63), forest.At(3, 300, 5, 63); low != 0.25 || high > 0 {
+		t.Errorf("below it is %v and above %v", low, high)
+	}
+}
+
 func TestBlocksCountWhenTheirChunkIsDiscarded(t *testing.T) {
 	r := newRig(t)
 	keep := true

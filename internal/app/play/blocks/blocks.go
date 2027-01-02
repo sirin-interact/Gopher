@@ -57,6 +57,8 @@ type Env struct {
 	Settings func(*tick.Level) Settings
 	// Edges returns where the border of a level is. Nil stands for levels without one.
 	Edges func(*tick.Level) (west, north, east, south float64)
+	// Sea returns how high the sea of a level is. Nil stands for 63 everywhere.
+	Sea func(*tick.Level) int32
 	// Chained is the longest chain of neighbour updates one change may start. Negative means no limit.
 	Chained int
 	// Conceals names places that clients must not learn about. It may be nil.
@@ -83,6 +85,8 @@ type Env struct {
 	Structures func(l *tick.Level, at geom.BlockPos)
 	Seed       uint64
 }
+
+const usualSea = 63
 
 type Logger interface {
 	Warnf(format string, args ...any)
@@ -521,6 +525,9 @@ func (b *Blocks) AddLevel(l *tick.Level, w *world.World) {
 	lvl.space.Border, lvl.clock = &lvl.ends, lvl.timeOf
 	w.Heed(lvl.mindful())
 	lvl.learn()
+	if lvl.sea = usualSea; b.env.Sea != nil {
+		lvl.sea = b.env.Sea(l)
+	}
 	if lvl.obey(Usual()); b.env.Settings != nil {
 		lvl.obey(b.env.Settings(l))
 	}

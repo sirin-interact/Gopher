@@ -9,8 +9,8 @@ import (
 const snowMelts = 10 // light of lamps from which on no snow lies
 
 // TreeSnow returns what lays snow on the trees of new land and on the ground below them, where the game has left it out. It follows
-// the tags as they are now, and any goroutine may call it.
-func (b *Blocks) TreeSnow() func(*world.Column) error {
+// the tags as they are now, and it gets colder above the sea. Any goroutine may call it.
+func (b *Blocks) TreeSnow(sea int32) func(*world.Column) error {
 	t, climate, snow, leaves, never, always := b.table, b.known.climate, b.known.snow, b.tags.Leaves, b.tags.NoSnow, b.tags.SnowAnyway
 	return func(c *world.Column) error {
 		if snow == block.Air {
@@ -38,7 +38,7 @@ func (b *Blocks) TreeSnow() func(*world.Column) error {
 				if t.Any(below, registry.Air) || !bearsSnow(t, below, never, always) || c.LightAt(world.Glow, x, y, z) >= snowMelts {
 					continue
 				}
-				if rain, warmth := climate(c.Biome(x, y, z)); !rain || warmth-chill(y) >= freezing {
+				if !climate(c.Biome(x, y, z)).Snows(c.Pos.X<<4|x, y, c.Pos.Z<<4|z, sea) {
 					continue
 				}
 				put(x, y, z, snow)

@@ -54,7 +54,7 @@ func TestSnowOnTrees(t *testing.T) {
 		put(10, 63, 0, "ice")
 		put(11, 70, 0, "spruce_planks")
 		c.BuildHeights()
-		if err := s.b.TreeSnow()(c); err != nil {
+		if err := s.b.TreeSnow(63)(c); err != nil {
 			t.Fatal(err)
 		}
 		white := func(x, z int32) (at []int32) {

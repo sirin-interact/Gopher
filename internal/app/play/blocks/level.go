@@ -22,6 +22,7 @@ type level struct {
 	world *world.World
 	space *entity.Space // for the entities blocks move
 	ends  entity.Border
+	sea   int32 // its height, above which it gets colder
 
 	settings Settings
 	paces    []float32 // share of the random ticks that a block gets, by block; nil when all get theirs
@@ -478,8 +479,7 @@ func (l *level) rainsOn(p pos) bool {
 	if c == nil || !l.b.env.Sky.Raining(l.Level) || !l.seesSky(p) || c.Height(world.MotionBlocking, p.X, p.Z) > p.Y {
 		return false
 	}
-	rain, warmth := l.b.known.climate(c.Biome(p.X, p.Y, p.Z))
-	return rain && warmth-chill(p.Y) >= freezing
+	return l.b.known.climate(c.Biome(p.X, p.Y, p.Z)).Rains(p.X, p.Y, p.Z, l.sea)
 }
 
 // freezes reports whether a place is cold enough for snow and ice.
@@ -488,16 +488,8 @@ func (l *level) freezes(p pos) bool {
 	if c == nil {
 		return false
 	}
-	rain, warmth := l.b.known.climate(c.Biome(p.X, p.Y, p.Z))
-	return rain && warmth-chill(p.Y) < freezing
+	return l.b.known.climate(c.Biome(p.X, p.Y, p.Z)).Snows(p.X, p.Y, p.Z, l.sea)
 }
-
-const (
-	freezing = 0.15
-	hillside = 80 // it gets colder from here on
-)
-
-func chill(y int32) float32 { return max(0, float32(y-hillside)*0.05/40) }
 
 // free reports whether no being stands in the way of a new block. Of scaffolding nobody does.
 func (l *level) free(p pos, s state) bool {

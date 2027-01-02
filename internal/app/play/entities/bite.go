@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/weather"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -32,11 +33,6 @@ const (
 	fishPace   = 0.1    // blocks per tick
 	fishTurn   = 0.1604 // most radians per tick
 	bubbleOdds = 0.15   // share of the ticks
-
-	// As in package blocks.
-	leastWarmth = 0.15 // below it snows
-	hillside    = 80
-	chill       = 0.05 / 40 // for every block above the hillside
 )
 
 // wait lets a fish come closer, bite and get away again.
@@ -123,9 +119,7 @@ func (s *Entities) rained(r *room, p geom.BlockPos) bool {
 	if biome < 0 || int(biome) >= len(values) {
 		return false
 	}
-	wet, _ := values[biome].Bool("has_precipitation")
-	warmth, _ := values[biome].Float64("temperature")
-	return wet && warmth-float64(max(p.Y-hillside, 0))*chill >= leastWarmth
+	return weather.Of(values[biome]).Rains(p.X, p.Y, p.Z, r.sea)
 }
 
 // openWater reports whether there is only still water and then only air around a place, which is what treasure needs.

@@ -17,6 +17,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/weather"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -184,6 +185,20 @@ func (o ops) BlockLight(w, x, y, z int32) ([]byte, error) {
 }
 func (o ops) BlockBiomes(w, x, y, z int32) ([]byte, error) {
 	return o.section(w, x, y, z, (*section).biomes)
+}
+
+// BlockWarmth returns how warm it is at a place with its height, as Paper tells it. Places above and below the world have the biome of its last blocks.
+func (o ops) BlockWarmth(w int32, p geom.BlockPos) (float32, error) {
+	l, c, err := o.api.chunk(w, p.Chunk())
+	if err != nil {
+		return 0, err
+	}
+	var values *nbt.Compound
+	biome := c.Biome(p.X, min(max(p.Y, l.Dim.MinY), l.Dim.MinY+l.Dim.Height()-1), p.Z)
+	if r := o.api.data.Reg[biomeRegistry]; r != nil && biome >= 0 && int(biome) < len(r.Values) {
+		values = r.Values[biome]
+	}
+	return weather.Of(values).At(p.X, p.Y, p.Z, o.api.game.Sea(l)), nil
 }
 
 func (o ops) section(w, x, y, z int32, part func(*section, *world.Column, int32) []byte) ([]byte, error) {

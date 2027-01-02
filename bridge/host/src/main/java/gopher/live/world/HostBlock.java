@@ -411,7 +411,7 @@ public abstract class HostBlock implements Block {
 
     @Override
     public double getTemperature() {
-        return Weathers.temperature(getBiome());
+        return world.getTemperature(x, y, z);
     }
 
     @Override

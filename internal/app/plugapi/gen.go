@@ -1406,6 +1406,7 @@ type Core interface {
 	BlockSection(w int32, x int32, y int32, z int32) ([]byte, error)                                                             // op 112, sync, loads
 	BlockLight(w int32, x int32, y int32, z int32) ([]byte, error)                                                               // op 113, sync, loads
 	BlockBiomes(w int32, x int32, y int32, z int32) ([]byte, error)                                                              // op 114, sync, loads
+	BlockWarmth(w int32, p geom.BlockPos) (float32, error)                                                                       // op 116, sync, loads
 	EntityInfo(id int32) (EntityInfo, error)                                                                                     // op 120, sync, pure
 	EntityLoc(id int32) (Loc, error)                                                                                             // op 121, sync, pure
 	PlayerMessage(p int32, m text.Text, bar bool) error                                                                          // op 122, free, oneway
@@ -1748,6 +1749,9 @@ func (Unsupported) BlockLight(int32, int32, int32, int32) (ret []byte, err error
 	return ret, ErrUnsupported
 }
 func (Unsupported) BlockBiomes(int32, int32, int32, int32) (ret []byte, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) BlockWarmth(int32, geom.BlockPos) (ret float32, err error) {
 	return ret, ErrUnsupported
 }
 func (Unsupported) EntityInfo(int32) (ret EntityInfo, err error) { return ret, ErrUnsupported }

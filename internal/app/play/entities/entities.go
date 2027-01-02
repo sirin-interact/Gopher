@@ -311,6 +311,7 @@ type room struct {
 	// What holds in the present tick, for the workers.
 	difficulty     uint8
 	darkness       uint8
+	sea            int32   // its height
 	raining, sunny bool    // it is sunny by day in any weather but a thunderstorm, and never where the time stands still
 	scorch         float64 // chance of the sun to set on fire in a tick
 	now            ambience.Scene

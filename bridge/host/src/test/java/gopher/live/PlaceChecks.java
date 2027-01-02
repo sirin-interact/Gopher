@@ -137,8 +137,10 @@ final class PlaceChecks {
         needsPack();
         Block block = world().getBlockAt(80, 70, 80);
         block.setBiome(Biome.DESERT);
-        same(2.0, block.getTemperature());
         same(0.0, block.getHumidity());
+        same(2.0 - 70, block.getTemperature()); // in this core it gets a whole degree colder with every block
+        same(2.0 - 50, world().getTemperature(80, 50, 80));
+        same(2.0, world().getTemperature(80, 80)); // at height 0
         same(70, world().getSpawnLimit(SpawnCategory.MONSTER));
         same(70, Bukkit.getMonsterSpawnLimit());
         ChunkSnapshot empty = world().getEmptyChunkSnapshot(5, 5, true, true);

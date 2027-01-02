@@ -171,6 +171,19 @@ public final class Core {
         return ans.bytes();
     }
 
+    /** Op 116, sync, loads. */
+    public float blockWarmth(int w, int pX, int pY, int pZ) {
+        Stack.check(116);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(w);
+        req.i32(pX);
+        req.i32(pY);
+        req.i32(pZ);
+        In ans = port.call(116);
+        return ans.f32();
+    }
+
     /** Op 120, sync, pure. */
     public EntityInfo entityInfo(int id) {
         Stack.check(120);

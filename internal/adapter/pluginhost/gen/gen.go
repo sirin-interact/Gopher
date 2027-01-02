@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x693a9bfddd391052
+const Schema uint64 = 0x14b581d1a15ddee3
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -1222,6 +1222,7 @@ var ops = [962]Op{
 	112: {Name: "block.section", Thread: Sync, Oneway: false, run: opBlockSection},
 	113: {Name: "block.light", Thread: Sync, Oneway: false, run: opBlockLight},
 	114: {Name: "block.biomes", Thread: Sync, Oneway: false, run: opBlockBiomes},
+	116: {Name: "block.warmth", Thread: Sync, Oneway: false, run: opBlockWarmth},
 	120: {Name: "entity.info", Thread: Sync, Oneway: false, run: opEntityInfo},
 	121: {Name: "entity.loc", Thread: Sync, Oneway: false, run: opEntityLoc},
 	122: {Name: "player.message", Thread: Free, Oneway: true, run: opPlayerMessage},
@@ -1691,6 +1692,20 @@ func opBlockBiomes(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 		return err
 	}
 	res.Bytes(ret)
+	return nil
+}
+
+func opBlockWarmth(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	w, p := args.I32(), args.Pos()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.BlockWarmth(w, p)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.F32(ret)
 	return nil
 }
 

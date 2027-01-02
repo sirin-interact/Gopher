@@ -186,6 +186,7 @@ func (s *Entities) look(r *room) {
 		r.darkness, r.raining, r.moon = s.env.Sky.Darkness(r.Level), s.env.Sky.Raining(r.Level), float64(moon)
 		r.storms = r.raining && s.env.Sky.Thundering(r.Level)
 	}
+	r.sea = s.sea(r.Level)
 	r.learnNow(s)
 	r.humans, r.unseen = r.humans[:0], r.unseen[:0]
 	for i, p := range r.players {
