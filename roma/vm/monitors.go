@@ -143,6 +143,7 @@ func (t *Thread) take(m *monitor, r Ref) {
 		n := len(t.held)
 		t.held = append(t.held, r)
 		t.status(statusBlocked)
+		t.wants.Store(uint32(r))
 		t.Block(m.mu.Lock)
 		t.status(StatusRunnable)
 		t.held = t.held[:n]
@@ -279,8 +280,10 @@ func (t *Thread) Wait(r Ref, d time.Duration) bool {
 	t.held = append(t.held, r)
 	if d > 0 {
 		t.status(statusTimedWait)
+		t.wants.Store(uint32(r))
 	} else {
 		t.status(statusWaiting)
+		t.wants.Store(uint32(r))
 	}
 	t.Block(func() {
 		var end <-chan time.Time

@@ -95,14 +95,16 @@ func registerBase(m *vm.VM) {
 		"jdk/internal/util/SystemProps$Raw.vmProperties()[Ljava/lang/String;":       vmProperties,
 
 		"jdk/internal/misc/Signal.findSignal0(Ljava/lang/String;)I": func(t *vm.Thread, a vm.Args) uint64 {
-			n, ok := signals[t.VM.Text(a.Ref(0))]
-			if !ok {
-				return vm.Int(-1)
+			if n := signalNumber(t.VM.Text(a.Ref(0))); n > 0 {
+				return uint64(n)
 			}
-			return uint64(n)
+			return vm.Int(-1)
 		},
-		"jdk/internal/misc/Signal.handle0(IJ)J": zero, // who starts us decides what happens to signals
-		"jdk/internal/misc/Signal.raise0(I)V":   zero,
+		"jdk/internal/misc/Signal.handle0(IJ)J": handleSignal,
+		"jdk/internal/misc/Signal.raise0(I)V": func(t *vm.Thread, a vm.Args) uint64 {
+			raise(int(a.Int(0)))
+			return 0
+		},
 		"jdk/internal/misc/PreviewFeatures.isPreviewEnabled()Z": func(t *vm.Thread, _ vm.Args) uint64 {
 			for _, p := range t.VM.Options.Properties {
 				if p[0] == "jdk.internal.preview" {
@@ -205,8 +207,6 @@ func perfLong(t *vm.Thread, a vm.Args) uint64 {
 	}
 	return t.Call(c, "allocateDirect", "(I)Ljava/nio/ByteBuffer;", 8)
 }
-
-var signals = map[string]int{"HUP": 1, "INT": 2, "QUIT": 3, "ABRT": 6, "KILL": 9, "ALRM": 14, "TERM": 15, "USR1": 10, "USR2": 12, "CHLD": 17, "CONT": 18, "PIPE": 13}
 
 // newStrings makes a String[].
 func newStrings(t *vm.Thread, l []string) vm.Ref {

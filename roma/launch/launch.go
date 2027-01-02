@@ -355,6 +355,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	native.Register(m)
+	native.DumpOnQuit(m, stdout)
 	stop := func() {}
 	if c.Profile != "" {
 		if stop, err = profile(m, c.Profile); err != nil {
@@ -467,7 +468,7 @@ func (c *Command) main(m *vm.VM) int {
 		m.SetElem(args, i, t.NewString(a))
 	}
 	code := 0
-	t.Call(class, "main", "([Ljava/lang/String;)V", uint64(args))
+	startMain(t, class, helper, args)
 	if t.Exception() != 0 {
 		code = c.uncaught(t)
 	}
@@ -477,6 +478,28 @@ func (c *Command) main(m *vm.VM) int {
 	}
 	t.Catch()
 	return code
+}
+
+// startMain calls one of the four forms of main, as the library has found it: static or not, with arguments or without.
+func startMain(t *vm.Thread, class, helper *vm.Class, args vm.Ref) {
+	is := func(name string) bool {
+		f := helper.FindField(name, "Z")
+		return f != nil && t.VM.Byte(vm.Ref(helper.Statics), f.Offset) != 0
+	}
+	desc, l := "([Ljava/lang/String;)V", []uint64{uint64(args)}
+	if is("noArgMain") {
+		desc, l = "()V", nil
+	}
+	if is("isStaticMain") || helper.FindField("isStaticMain", "Z") == nil {
+		t.Call(class, "main", desc, l...)
+		return
+	}
+	o := t.Construct(class, "()V")
+	if o == 0 {
+		return
+	}
+	t.Hold(o)
+	t.CallVirtual(o, "main", desc, l...)
 }
 
 // uncaught lets the main thread treat its exception as Java does.

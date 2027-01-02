@@ -50,9 +50,10 @@ type Thread struct {
 	interrupt   chan struct{} // has an element when somebody has called Interrupt
 	interrupted atomic.Bool   // only for threads without an object in Java
 	timer       *time.Timer
-	spins       int32 // until the next look at hot loops
-	nest        int   // calls into compiled code that have not returned
-	left        bool  // the code of a loop has ended at backPC with backDepth operands, and the method has not
+	wants       atomic.Uint32 // the object whose monitor or notification it waits for
+	spins       int32         // until the next look at hot loops
+	nest        int           // calls into compiled code that have not returned
+	left        bool          // the code of a loop has ended at backPC with backDepth operands, and the method has not
 	backPC      int32
 	backDepth   uint32
 	gates       []api.Function // the ways into it, by nest
