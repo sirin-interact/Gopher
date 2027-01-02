@@ -32,12 +32,12 @@ var errNoMaker = errors.New("the plugin that makes the chunks is not there")
 type maker struct {
 	api      *API
 	w        int32
-	under    port.Generator // makes what the plugin changes, or nil
+	under    func() (port.Generator, error) // makes what the plugin changes, or nil for nothing
 	patience time.Duration
 }
 
-// Maker returns the generator of a world whose chunks come from a plugin.
-func (a *API) Maker(w int32, under port.Generator) port.Generator {
+// Maker returns the generator of a world whose chunks come from a plugin. It asks for what is underneath before each chunk.
+func (a *API) Maker(w int32, under func() (port.Generator, error)) port.Generator {
 	return &maker{a, w, under, makerPatience}
 }
 
@@ -49,13 +49,18 @@ func (m *maker) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkPo
 	}
 	e := event.ChunkGenerate{W: m.w, X: p.X, Z: p.Z}
 	var blocks, fluids []world.ScheduledTick
-	if m.under != nil {
-		c, entities, err := m.under.Generate(ctx, d, p)
+	var extra *nbt.Compound // with the structures
+	under, err := m.under()
+	if err != nil {
+		return nil, nil, err
+	}
+	if under != nil {
+		c, entities, err := under.Generate(ctx, d, p)
 		if err != nil {
 			return nil, nil, err
 		}
 		describe(&e, c, entities)
-		blocks, fluids = c.BlockTicks, c.FluidTicks
+		blocks, fluids, extra = c.BlockTicks, c.FluidTicks, c.Extra
 		c.Release()
 	}
 	limited, cancel := context.WithTimeout(ctx, m.patience)
@@ -64,7 +69,7 @@ func (m *maker) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkPo
 		return nil, nil, fmt.Errorf("the plugin did not make chunk %d %d: %w", p.X, p.Z, err)
 	}
 	c := d.NewColumn(p)
-	c.BlockTicks, c.FluidTicks = blocks, fluids
+	c.BlockTicks, c.FluidTicks, c.Extra = blocks, fluids, extra
 	entities, err := m.api.build(c, &e)
 	if err != nil {
 		c.Release()

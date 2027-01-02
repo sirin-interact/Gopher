@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -349,6 +350,7 @@ var worldFields = map[string]worldField{
 	"begun":              flagField(func(a *API, l *tick.Level) bool { return a.game.Worlds.About(l).Begun }, nil),
 	"natural":            flagField(func(a *API, l *tick.Level) bool { return a.game.Worlds.About(l).Natural }, nil),
 	"biomeProvider":      {get: func(a *API, l *tick.Level) any { return a.game.Worlds.About(l).BiomeProvider }},
+	"parts":              {set: setParts},
 	"data":               {(*API).worldValues, (*API).setWorldValues},
 	"folder":             {get: func(a *API, l *tick.Level) any { return a.game.Worlds.About(l).Folder }},
 	"type":               {get: func(a *API, l *tick.Level) any { return a.game.Worlds.About(l).Type }},
@@ -361,6 +363,15 @@ var worldFields = map[string]worldField{
 	"dimension":          {get: (*API).dimension},
 	"defaultClock":       {get: (*API).defaultClock},
 	"noise":              {set: makeNoise},
+}
+
+// setParts chooses what the game makes of the land of a plugin.
+func setParts(a *API, l *tick.Level, v any) bool {
+	n, ok := nbt.AsInt64(v)
+	if ok = ok && n >= 0 && n <= int64(port.AllParts); ok {
+		a.game.Worlds.SetParts(l, port.Parts(n))
+	}
+	return ok
 }
 
 func (o ops) WorldGet(w int32, field string) (any, error) {

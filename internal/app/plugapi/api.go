@@ -162,6 +162,8 @@ type Worlds interface {
 	// Hardcore is a setting of each world that a plugin has made, and one for all worlds of the level.
 	Hardcore(*tick.Level) bool
 	SetHardcore(l *tick.Level, on bool)
+	// SetParts says what the generator of a plugin leaves to the game. It comes before the first chunk.
+	SetParts(l *tick.Level, parts port.Parts)
 }
 
 type About struct {

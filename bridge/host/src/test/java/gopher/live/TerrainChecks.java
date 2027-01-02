@@ -13,6 +13,7 @@ import gopher.gen.NewChunk;
 import gopher.gen.OpException;
 import gopher.live.core.MemoryCore;
 import gopher.live.terrain.Terrains;
+import gopher.live.world.HostWorld;
 import gopher.live.world.Sections;
 import gopher.live.world.Worlds;
 import gopher.value.nbt.Compound;
@@ -21,6 +22,7 @@ import io.papermc.paper.block.fluid.FluidData;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.function.BiFunction;
 import net.kyori.adventure.text.Component;
@@ -525,6 +527,53 @@ final class TerrainChecks {
         same(MemoryCore.state(Material.STONE), at(chunk, 0, 0, 0));
         same(MemoryCore.state(Material.AIR), at(chunk, 1, 0, 0));
         Bukkit.unloadWorld(made, false);
+    }
+
+    /** What a generator says for each chunk counts more than what it says at all. */
+    public static void generatorsChooseThePartsOfTheGame() {
+        ChunkGenerator all = new ChunkGenerator() {
+            @Override
+            public boolean shouldGenerateNoise() {
+                return true;
+            }
+
+            @Override
+            public boolean shouldGenerateCaves() {
+                return true;
+            }
+
+            @Override
+            public boolean shouldGenerateStructures() {
+                return true;
+            }
+        };
+        ChunkGenerator each = new ChunkGenerator() {
+            @Override
+            public boolean shouldGenerateNoise(WorldInfo info, Random random, int x, int z) {
+                return info.getName().equals("each");
+            }
+
+            @Override
+            public boolean shouldGenerateMobs() {
+                return true;
+            }
+
+            @Override
+            public boolean shouldGenerateMobs(WorldInfo info, Random random, int x, int z) {
+                return false;
+            }
+
+            @Override
+            public boolean shouldGenerateDecorations(WorldInfo info, Random random, int x, int z) {
+                return true;
+            }
+        };
+        Map.of("all", all, "each", each, "none", new Floor()).forEach((name, generator) -> {
+            World made = create(name, generator);
+            same("world " + name + (name.equals("none") ? " is plugin" : " is plugin;normal"), core.sent().getLast());
+            same(Map.of("all", 1 | 4 | 32, "each", 1 | 8, "none", 0).get(name), ((HostWorld) made).field("parts"));
+            Bukkit.unloadWorld(made, false);
+        });
     }
 
     /** The core keeps its worlds when the plugins start anew. */
