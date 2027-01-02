@@ -225,6 +225,8 @@ type Service struct {
 	began     time.Duration             // the tick, on the clock of opt.Now
 	elapsed   int                       // ticks of the clients since the one before
 	players   []*Player                 // in the order they joined
+	groups    []*tabGroup               // in the same order, without those who are not on the list yet
+	told      int                       // how many of them have sent their pings in this round
 	tabList   out.PlayerInfo            // scratch for initial lists and latency updates
 	dismissed []*Player                 // who leave as soon as what goes on is over
 	byLevel   map[*tick.Level][]*Player // in the order they entered each level
@@ -510,9 +512,7 @@ func (s *Service) Run(*tick.Tick) {
 		}
 	}
 	clear(s.turns)
-	if s.now%latencyEvery == 0 {
-		s.sendLatencies()
-	}
+	s.sendPings()
 }
 
 func (s *Service) list() {
