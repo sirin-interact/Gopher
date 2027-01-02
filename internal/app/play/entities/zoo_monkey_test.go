@@ -125,6 +125,7 @@ func (h *hoard) Breathing(*entity.Entity, *int32) bool            { return h.oft
 func (h *hoard) Lodging(*entity.Entity, int32, *int32, bool) bool { return h.answer() }
 func (h *hoard) Offering(*entity.Entity, *item.Offer, bool) bool  { return h.answer() }
 func (h *hoard) Hiring(*entity.Entity, *registry.ID) bool         { return h.answer() }
+func (h *hoard) Igniting(*entity.Entity, *int32) bool             { return h.answer() }
 
 func (h *hoard) Loading(_ *entity.Entity, _ item.Stack, _ bool, uses *bool) bool {
 	*uses = *uses && h.r.IntN(3) > 0
@@ -625,7 +626,10 @@ func (h *hoard) tidy() {
 			if m, ok := e.Logic.(*Mob); ok {
 				m.Stays = true
 				_, witch := m.Nature.(*Witch)
-				e.Extra.PutBool("CanPickUpLoot", !witch) // what they hold is gone once they drink
+				_, scooped := h.buckets[e.Type]
+				scooped = scooped && !h.data.Entities[e.Type].Is("AbstractCubeMob")
+				hides := e.Type == h.data.ID("minecraft:entity_type", "minecraft:silverfish")
+				e.Extra.PutBool("CanPickUpLoot", !witch && !hides && !scooped) // what they hold is gone once they drink, go into stone or into a bucket
 				if mobs++; mobs > 90 {
 					h.removes(e)
 				}

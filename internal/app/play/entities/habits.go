@@ -30,6 +30,8 @@ type Habits interface {
 	Hopping(e *entity.Entity) bool
 	// Kindling is asked before a player lights a creeper, Springing before a skeleton horse springs its trap because of these players.
 	Kindling(e *entity.Entity) bool
+	// Igniting is asked when the TNT on a minecart or in a sulfur cube is about to burn. Its fuse has that many ticks already, and may get others.
+	Igniting(e *entity.Entity, fuse *int32) bool
 	Springing(e *entity.Entity, near []*Player) bool
 	// Visiting is asked before a copper golem opens a chest.
 	Visiting(e *entity.Entity, at geom.BlockPos) bool
@@ -76,6 +78,7 @@ func (Quiet) Roosting(*entity.Entity, bool) bool                       { return 
 func (Quiet) Shivering(*entity.Entity, bool) bool                      { return true }
 func (Quiet) Hopping(*entity.Entity) bool                              { return true }
 func (Quiet) Kindling(*entity.Entity) bool                             { return true }
+func (Quiet) Igniting(*entity.Entity, *int32) bool                     { return true }
 func (Quiet) Springing(*entity.Entity, []*Player) bool                 { return true }
 func (Quiet) Visiting(*entity.Entity, geom.BlockPos) bool              { return true }
 func (Quiet) Phasing(*entity.Entity, uint8, *uint8) bool               { return true }

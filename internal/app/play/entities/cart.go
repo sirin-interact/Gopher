@@ -692,12 +692,17 @@ func (s *Entities) jolt(cart, e *entity.Entity, fallen float64) {
 	}
 }
 
-// light makes the TNT on a minecart burn.
+// light makes the TNT on a minecart burn unless somebody objects.
 func (s *Entities) light(e *entity.Entity, x *Cart, ticks int32) {
 	if !s.rule(s.Level(e), "minecraft:tnt_explodes") {
 		return
 	}
 	x.bomb.fuse = ticks
+	if !s.env.Listener.Igniting(e, &x.bomb.fuse) || !alive(e) {
+		x.bomb.fuse = unlit
+		return
+	}
+	x.bomb.fuse = max(x.bomb.fuse, 0)
 	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.eatGrass}) // the number is the same
 	s.play(e, "minecraft:entity.tnt.primed", 1, 1, true)
 }

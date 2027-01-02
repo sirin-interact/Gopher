@@ -194,6 +194,9 @@ func sulfurWards(s *Entities, e *entity.Entity, m *Mob, h *Hit) bool {
 	case about.fire:
 		s.sulfurLights(e, x, fuse)
 	}
+	if !alive(e) || x.trait == nil { // who is asked about the fuse may take the cube away, or the block out of it
+		return !alive(e)
+	}
 	if !s.data.Tagged(damageTypes, sulfurImmune, h.Type) {
 		return x.Fuse >= 0
 	}
@@ -266,12 +269,18 @@ func (x *sulfurTrait) launch(b, by *entity.Body, eye float64) (ahead, up float64
 	return ahead * less, up * less
 }
 
-// sulfurLights lights a cube with a block that explodes. It returns false where nothing may.
+// sulfurLights lights a cube with a block that explodes. It returns false where nothing may, or when somebody objects.
 func (s *Entities) sulfurLights(e *entity.Entity, x *SulfurCube, fuse int32) bool {
 	if !s.rule(s.Level(e), "minecraft:tnt_explodes") {
 		return false
 	}
 	x.Fuse, x.most = fuse, fuse
+	if !s.env.Listener.Igniting(e, &x.Fuse) || !alive(e) || LivingOf(e).Dead() || x.trait == nil {
+		x.Fuse = -1
+		return false
+	}
+	x.Fuse = max(x.Fuse, 0)
+	x.most = x.Fuse
 	x.show(s, e)
 	s.play(e, "minecraft:entity.tnt.primed", sulfurLoud*sulfurLarge, s.voice(), true)
 	return true
