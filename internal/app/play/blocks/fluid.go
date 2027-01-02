@@ -114,7 +114,7 @@ func (l *level) admits(s state, kind block.Liquid, source bool) bool {
 	if t.Has(s, block.Waterlogged) {
 		return source && kind == block.Water && !t.Is(s, block.Waterlogged) && !(l.kind(s).is(slab) && t.Get(s, block.Type) == block.SlabDouble)
 	}
-	return !t.In(s, l.b.tags.FluidDams) && !l.kind(s).is(portal|waterPlant|cane)
+	return t.In(s, l.b.tags.Washes) && !l.kind(s).is(waterPlant)
 }
 
 // takes reports whether a fluid replaces what is at a place.
@@ -606,10 +606,13 @@ func (l *level) bubble(p pos, under state) {
 	}
 	for ; ; p = block.Next(p, geom.Up) {
 		s := l.get(p)
-		if !l.kind(s).is(bubbles) && !(l.kind(s).is(liquid) && t.Liquid(s) == block.Water && t.Fluid(s).Source) {
+		if !l.kind(s).is(bubbles) && !(l.kind(s).is(liquid) && l.inFluid(s, l.b.bubbleFluids) && t.Fluid(s).Source) {
 			return
 		}
-		to := k.water
+		to := s
+		if l.kind(s).is(bubbles) {
+			to = k.water
+		}
 		switch {
 		case l.kind(under).is(bubbles):
 			to = under

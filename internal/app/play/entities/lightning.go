@@ -431,8 +431,11 @@ func (s *Entities) turnsInto(l *tick.Level, e, bolt *entity.Entity, name key.Key
 		edit(o, func(b *entity.Body) { b.Pos, b.Rot, b.HeadYaw = e.Body.Pos, e.Body.Rot, e.Body.HeadYaw })
 	}
 	riders, vehicle := e.Riders, r.ents.ByID(e.Vehicle)
+	tied := r.takeLead(e)
 	s.exitAs(e, entity.Discarded, Transformed)
-	if s.appear(o, l, StruckByLightning) {
+	appears := s.appear(o, l, StruckByLightning)
+	s.giveLead(r, tied, o)
+	if appears {
 		s.seatsAgain(r, o, vehicle, riders)
 	}
 	return true
@@ -470,9 +473,14 @@ func (s *Entities) conjure(l *tick.Level, at geom.Vec3, d *loot.Deed, of item.St
 		if err != nil {
 			return
 		}
-		if came, err := s.Introduce(e, l, ByEnchantment); came && err == nil && d.Joins && s.env.Join != nil {
+		s.Vary(e, l, ByEnchantment)
+		if came, err := s.Introduce(e, l, ByEnchantment); !came || err != nil {
+			return
+		}
+		if d.Joins && s.env.Join != nil {
 			s.env.Join(e, on)
 		}
+		s.greets(e)
 	case loot.Sounds:
 		if !s.isSilent(on) {
 			s.tone(l, at, d.Sound, s.sourceOf(on), d.Amount, d.Pitch, nil)

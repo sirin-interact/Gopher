@@ -64,6 +64,20 @@ var views = map[string]view{
 		return ok && entities.SetSips(e, n)
 	}},
 	"roams": {roamsView, setRoams},
+	// Where its ways may lead.
+	"passage": {func(a *API, e *entity.Entity) any {
+		x := a.game.Entities.PassageOf(e)
+		return nbt.NewCompound().PutBool("closed", x.Closed).PutBool("open", x.Open).PutBool("floats", x.Floats)
+	}, func(a *API, e *entity.Entity, v *nbt.Compound) bool {
+		x := a.game.Entities.PassageOf(e)
+		for name, to := range map[string]*bool{"closed": &x.Closed, "open": &x.Open, "floats": &x.Floats} {
+			if on, ok := v.Bool(name); ok {
+				*to = on
+			}
+		}
+		a.game.Entities.SetPassage(e, x)
+		return true
+	}},
 	"way": {get: func(a *API, e *entity.Entity) any {
 		way, ok := a.game.Entities.WayOf(e)
 		if !ok {
@@ -1000,6 +1014,9 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 	},
 	"shear": func(a *API, e *entity.Entity, _ any) (any, error) {
 		return did(a.game.Entities.Shear(e, &entities.Shears{}))
+	},
+	"light": func(a *API, e *entity.Entity, v any) (any, error) {
+		return did(a.game.Entities.Light(e, number(v, theValue)))
 	},
 	"detonate": func(a *API, e *entity.Entity, v any) (any, error) {
 		power, _ := asked(v).Float64(theValue)

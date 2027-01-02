@@ -79,6 +79,7 @@ const (
 	Wades       Effort = "WALK_ON_WATER"
 	Sprinting   Effort = "SPRINT"
 	Walking     Effort = "WALK"
+	Crouching   Effort = "CROUCH"
 	Recovering  Effort = "REGEN"
 	Enchanted   Effort = "ENCHANTMENT_EFFECT"
 )

@@ -47,7 +47,7 @@ func deadPiglins() *species {
 	k.nature = func() nature { return &DeadPiglin{Fury: Fury{Until: calm}} }
 	k.act = livesAsDeadPiglin
 	k.hooks = hooks{
-		spawns: netherGround(netherLamps), flock: deadPiglinGroup, born: deadPiglinBorn, hurry: babySpeed, wounded: zombieCallsAnother,
+		spawns: netherGround(netherLamps), flock: deadPiglinGroup, born: deadPiglinBorn, lands: zombieRides, hurry: babySpeed, wounded: zombieCallsAnother,
 		sound: func(m *Mob, sound string) (key.Key, float32, float32) {
 			name, volume, lift := deadPiglinVoice(m, sound)
 			if sound == "angry" {

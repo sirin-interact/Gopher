@@ -142,6 +142,7 @@ type tags struct {
 	Leaves, Flowers, WoodenFences, CampfireSmoke, KeepsFarmland, GrowsCrops, StopsLeafDecay, SoulBase, WallPost, FluidDams                       block.Set
 	WarmsEggs, BeaconBase, ConduitFrame, MeltsIcicles, FeedsGeyser, StirsGeyser, Rods, Muffles, StopsNoise, Resonates, FeedsSculk                block.Set
 	ShadyMushrooms, NoSnow, SnowAnyway, BubblesDown, BubblesUp, NoHopperBlock, StopsLavaFire, Sand, HoldsLily, PowerProviders, PowerTransmitters block.Set
+	PortalFrame, Washes, HoldsSpawn, HoldsPropagule, BesideCane, NoKelp, NoSeagrass, HoldsMelt, CrowdsSculk, Soaks                               block.Set
 }
 
 // tagSources names the tag of every group, and what stands for it in versions without the tag: other tags with #, classes
@@ -157,7 +158,7 @@ var tagSources = map[string][]string{
 	"StopsLeafDecay": {"prevents_nearby_leaf_decay", "#logs"},
 	"SoulBase":       {"soul_fire_base_blocks"},
 	"WallPost":       {"wall_post_override"},
-	"FluidDams":      {"blocks_fluid_flow", "!solid", "-cobweb", "@DoorBlock", "@WeatheringCopperDoorBlock", "#all_signs", "@LadderBlock", "@SugarCaneBlock", "@BubbleColumnBlock", "#portals"},
+	"FluidDams":      {"", "!solid", "-cobweb", "-bamboo_sapling", "@DoorBlock", "@WeatheringCopperDoorBlock", "#all_signs", "@LadderBlock", "@SugarCaneBlock", "@BubbleColumnBlock", "@NetherPortalBlock/EndPortalBlock/EndGatewayBlock", "structure_void"},
 	"ShadyMushrooms": {"overrides_mushroom_light_requirement", "#mushroom_grow_block"},
 	"NoSnow":         {"cannot_support_snow_layer", "#snow_layer_cannot_survive_on"},
 	"SnowAnyway":     {"support_override_snow_layer", "#snow_layer_can_survive_on"},
@@ -171,7 +172,10 @@ var tagSources = map[string][]string{
 	"WarmsEggs": {"sniffer_egg_hatch_boost"}, "BeaconBase": {"beacon_base_blocks"}, "ConduitFrame": {"conduit_effect_block", "prismarine", "prismarine_bricks", "dark_prismarine", "sea_lantern"},
 	"MeltsIcicles": {"melts_icicle_above", "@MagmaBlock"}, "FeedsGeyser": {"causes_continuous_geyser_eruptions", "lava"}, "StirsGeyser": {"causes_periodic_geyser_eruptions", "@MagmaBlock"},
 	"Rods": {"lightning_rods", "@LightningRodBlock"}, "Muffles": {"dampens_vibrations"}, "StopsNoise": {"occludes_vibration_signals"}, "Resonates": {"vibration_resonators"},
-	"FeedsSculk": {"sculk_replaceable"},
+	"FeedsSculk": {"sculk_replaceable"}, "CrowdsSculk": {"sculk_growth_inhibitors", "@SculkSensorBlock/SculkShriekerBlock"},
+	"PortalFrame": {"nether_portal_frame", "obsidian"}, "Washes": {"washed_away_by_fluids"}, "HoldsMelt": {"ice_melts_when_destroyed_above", "!solid", "-cobweb"},
+	"HoldsSpawn": {"supports_frogspawn"}, "HoldsPropagule": {"supports_hanging_mangrove_propagule", "mangrove_leaves"}, "BesideCane": {"supports_sugar_cane_adjacently", "@FrostedIceBlock"},
+	"NoKelp": {"cannot_support_kelp", "@MagmaBlock"}, "NoSeagrass": {"cannot_support_seagrass", "@MagmaBlock"}, "Soaks": {"convertible_to_mud", "#convertable_to_mud"},
 }
 
 func (b *Blocks) findTags() {
@@ -180,11 +184,40 @@ func (b *Blocks) findTags() {
 		name := groups.Type().Field(i).Name
 		groups.Field(i).Set(reflect.ValueOf(b.group(tagSources[name][0], tagSources[name][1:]...)))
 	}
+	if !b.data.Knows(blockTags, washed) {
+		for i, dams := range b.tags.FluidDams {
+			b.tags.Washes[i] = ^dams
+		}
+	}
+	b.spawnFluids, b.caneFluids, b.bubbleFluids = b.fluids("supports_frogspawn"), b.fluids("supports_sugar_cane_adjacently"), b.fluids("bubble_column_can_occupy")
 }
+
+const (
+	blockTags key.Key = "minecraft:block"
+	fluidTags key.Key = "minecraft:fluid"
+	washed    key.Key = "minecraft:washed_away_by_fluids"
+)
+
+// fluids returns by id which fluids have a tag: water in versions without it.
+func (b *Blocks) fluids(tag string) []bool {
+	name := key.MC(tag)
+	if !b.data.Knows(fluidTags, name) {
+		name = "minecraft:water"
+	}
+	list := make([]bool, len(b.data.Fluids))
+	for i := range list {
+		list[i] = b.data.Fluids[i].Amount > 0 && b.data.Tagged(fluidTags, name, b.data.Fluids[i].Fluid)
+	}
+	return list
+}
+
+// inFluid reports whether there is a fluid of a list at a place.
+func (l *level) inFluid(s state, list []bool) bool { return list[l.b.table.Info(s).Fluid] }
 
 // group returns the blocks with a tag, or those of the substitutes when the version lacks it.
 func (b *Blocks) group(tag string, substitutes ...string) block.Set {
-	if set, ok := b.table.Tag(key.MC(tag)); ok || len(substitutes) == 0 {
+	if b.data.Knows(blockTags, key.MC(tag)) {
+		set, _ := b.table.Tag(key.MC(tag))
 		return set
 	}
 	set := b.table.NewSet()

@@ -154,11 +154,12 @@ func plateStrong(l *level, p pos, s state, side face) int {
 }
 
 func removedPlate(l *level, p pos, s state, moved bool) {
-	delete(l.treaders, p)
 	if !moved && plateStrength(l, p, s) > 0 {
 		aroundWithBelow(l, p, s)
 	}
 }
+
+const platesTellAll = 775 // protocol from which on plates tell of every change, and not only when they are pressed and when they are free again
 
 func tickPlate(l *level, p pos, s state) {
 	if plateStrength(l, p, s) > 0 {
@@ -166,24 +167,23 @@ func tickPlate(l *level, p pos, s state) {
 	}
 }
 
-// takesAll reports whether things press a plate, and not only the living.
-func (l *level) takesAll(plate state) bool {
-	return l.b.table.Has(plate, block.Power) || l.kind(plate).wood.everything
-}
-
 // weigh looks what lies on a plate and sets its power.
 func (l *level) weigh(p pos, s state) {
 	t, k := l.b.table, l.kind(s)
 	weighted := t.Has(s, block.Power)
 	old, now := plateStrength(l, p, s), 0
-	if on := l.loadOn(p, s, plateArea, l.takesAll(s)); on > 0 && weighted {
+	if on := l.loadOn(p, s, plateArea, weighted || k.wood.everything, weighted, weighted || old == 0); on > 0 && weighted {
 		now = int(ceilDiv(min(on, int(k.number))*fullPower, int(k.number)))
 	} else if on > 0 {
 		now = fullPower
 	}
-	now = l.current(p, s, old, now)
+	if old == 0 || now == 0 || l.b.data.Version.Protocol >= platesTellAll {
+		now = l.current(p, s, old, now)
+	}
 	if l.get(p) != s {
-		return
+		if s = l.get(p); l.kind(s) != k {
+			return
+		}
 	}
 	if now != old {
 		next := t.Put(s, block.Powered, now > 0)

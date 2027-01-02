@@ -399,6 +399,9 @@ func TestTagsChange(t *testing.T) {
 		l.Follow()
 	}
 	white := d.ID("minecraft:block", "minecraft:white_bed")
+	renew([]registry.ID{home}, nil)
+	equal(t, "free beds while the version has no tag for them", len(l.Near(nil, p, 5, 1<<home, true)), 1)
+	d.Tags["minecraft:block"] = map[key.Key][]registry.ID{restful: {white}}
 	renew([]registry.ID{home}, []registry.ID{white})
 	equal(t, "the loom makes a village", l.Village(p, 1), false)
 	equal(t, "tag", l.kinds("#minecraft:village"), l.kinds("minecraft:home"))

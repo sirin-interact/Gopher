@@ -24,11 +24,13 @@ func testRanger(t *testing.T, version string) {
 	x.order("gamerule minecraft:mob_griefing true")
 	x.order("effect give Alice minecraft:resistance infinite 4")
 	x.census()
+	x.fuses(version)
 	x.pets()
 	x.nether()
 	x.tempers()
 	x.changelings()
 	x.walks()
+	x.doors()
 	x.workers()
 	x.raids()
 	x.dragon()
@@ -179,6 +181,29 @@ func (x *eavesdropper) tempers() {
 	x.field()
 }
 
+func (x *eavesdropper) fuses(version string) {
+	x.Helper()
+	x.command("ranger fuses")
+	x.hears("Heard CreeperIgniteEvent CREEPER true", "A creeper burns true false", "Heard CreeperIgniteEvent CREEPER false")
+	if version == "1.21.11" {
+		x.hears("A minecart burns true 80")
+	} else {
+		x.hears("Heard EntityIgniteEvent TNT_MINECART 80 false", "A minecart burns true 300")
+	}
+	rail, under := x.at(3, 0, 0), x.at(3, -1, 0)
+	x.sets(under, "minecraft:redstone_block")
+	x.sets(rail, "minecraft:activator_rail")
+	x.summons("tnt_minecart", 3, "{}")
+	if version == "1.21.11" { // its plugin API has no event for that
+		x.tells("@e[type=tnt_minecart,nbt=!{fuse:-1}]", "a minecart that burns")
+	} else {
+		x.hears("Heard EntityIgniteEvent TNT_MINECART 80 false", "It burns long true")
+	}
+	x.sets(rail, "minecraft:air")
+	x.sets(under, "minecraft:stone")
+	x.field()
+}
+
 func (x *eavesdropper) changelings() {
 	x.Helper()
 	for _, one := range []struct{ kind, tag, heard string }{
@@ -199,8 +224,14 @@ func (x *eavesdropper) walks() {
 	x.hears("A pig finds true true true, goes true true true", "The pig is there",
 		"The errand of a COW begins, runs 1", "The errand of a COW ends true", "It has 0 errands", "The sheep runs false", "Heard EntityPathfindEvent PIG after nobody")
 	x.command("ranger goals")
-	x.hears("A pig had its goals true, lost one true, got it back true, is blind true, has 0")
+	x.hears("A pig had its goals true, lost one true, got it back true, is blind true, follows true, does not any more true, has 0")
 	x.field()
+}
+
+func (x *eavesdropper) doors() {
+	x.Helper()
+	x.command("ranger doors")
+	x.hears("A cow goes through doors false true true, then true true false, then false")
 }
 
 func (x *eavesdropper) workers() {

@@ -77,7 +77,7 @@ func (x *Nautilus) show(s *Entities, e *entity.Entity) {
 func nautilus(prey *[]registry.ID) *species {
 	k := nautilusLike("nautilus", nautilusCharge)
 	k.hunts = append(k.hunts, nautilusHunts(2, prey))
-	k.goals = append(k.goals, breeds(3, nautilusLazy), followsParent(6, nautilusLazy))
+	k.goals = append(k.goals, brainBreeds(3, nautilusLazy, 2), followsParent(6, nautilusLazy))
 	k.breeds = true
 	k.airs = func(t *thought) bool { return t.gaspsAshore(driedOut) }
 	k.spawns = seaBetween(nautilusBottom, nautilusTop)

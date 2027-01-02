@@ -342,6 +342,9 @@ type Blocks struct {
 	kinds             []kind       // by block
 	rates             []blockRates // by state
 	tags              tags
+	spawnFluids       []bool // by fluid: frogs lay on it
+	caneFluids        []bool // cane stands beside it
+	bubbleFluids      []bool // bubbles rise in it
 	known             known
 	portals           *world.BlockSet
 	says              attributes
@@ -349,7 +352,7 @@ type Blocks struct {
 	deed              deed
 	noises            noise.IDs       // game events
 	audible, stealthy []bool          // game events that sensors hear, and those that sneaking avoids
-	alarming          []bool          // game events that wardens hear
+	alarming, shrill  []bool          // game events that wardens and shriekers hear
 	echoes            [15]registry.ID // of amethyst, by frequency
 	sounds            sounds
 	levels            []*level // by level index
@@ -368,7 +371,6 @@ type Blocks struct {
 	buds                 [4]state  // of amethyst, the smallest first
 	meadow               []state   // flowers that sprout from bone meal
 	tips                 block.Set // of vines and kelp
-	soaks                block.Set // soil that water turns into mud
 	webs                 block.Set
 	enders               block.Set // ender chests
 	unsung               block.Set // blocks that count items put into them in their own way
@@ -390,7 +392,8 @@ type Blocks struct {
 	picks    []picks     // random ticks found by each worker
 	picked   []picked    // the chunks of all of them, in order
 	survey   survey
-	hot      Frequent // events somebody waits for
+	hot      Frequent             // events somebody waits for
+	spurned  map[footing]struct{} // whom listeners have refused in this tick
 	messages messages
 	drops    []item.Stack // buffer
 	reached  []uint64     // buffer
@@ -452,7 +455,7 @@ func (b *Blocks) learnRates() {
 	for i := range b.rates {
 		s, r := state(i), &b.rates[i]
 		r.air = t.Any(s, registry.Air)
-		r.dam = t.Liquid(s) == block.Dry && t.In(s, b.tags.FluidDams)
+		r.dam = t.Liquid(s) == block.Dry && !t.In(s, b.tags.Washes)
 		switch {
 		case t.In(s, b.tags.StopsLeafDecay):
 			r.distance = 0
@@ -586,7 +589,6 @@ func (b *Blocks) Attach(l *tick.Level, c *world.Column) {
 	b.env.Beings.LandArrives(l, c)
 	lvl := b.of(l)
 	maps.DeleteFunc(lvl.lids, func(p pos, _ enderLid) bool { return p.Chunk() == c.Pos || !lvl.loaded(p) })
-	maps.DeleteFunc(lvl.treaders, func(p pos, _ []entity.ID) bool { return p.Chunk() == c.Pos || !lvl.loaded(p) })
 	places := make([]uint32, 0, len(c.Entities))
 	for at := range c.Entities {
 		places = append(places, at)

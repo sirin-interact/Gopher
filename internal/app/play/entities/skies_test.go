@@ -2902,6 +2902,46 @@ func TestAllaysHearNotes(t *testing.T) {
 	})
 }
 
+// TestAllaysHearTheNearestNote: of note blocks that play in one tick an allay hears the nearest, and the first of two that are equally far.
+// A note that is on its way keeps it from hearing others.
+func TestAllaysHearTheNearestNote(t *testing.T) {
+	inEverySky(t, "allay", func(t *testing.T, b *lab, _ *testSky) {
+		for _, c := range []struct {
+			what  string
+			first int32 // blocks away
+			later int   // ticks until the next one plays
+			next  int32
+			hears int32
+		}{{"the far one first", -9, 0, 4, 4}, {"the near one first", 4, 0, -9, 4}, {"equally far", -5, 0, 5, -5}, {"a tick later", -12, 1, 2, -12}, {"six ticks later", -12, 6, 2, -12}} {
+			e, m := b.put("allay", 0.5, 64, 0.5)
+			m.SetBase(b.known.airspeed, 0)
+			at := func(x int32) geom.BlockPos { return geom.BlockPos{X: x, Y: 64} }
+			for _, x := range []int32{c.first, c.next} {
+				b.blocks.Put(x, 64, 0, "note_block")
+			}
+			b.HearNote(b.level, at(c.first))
+			b.pass(c.later)
+			b.HearNote(b.level, at(c.next))
+			x := m.Nature.(*Allay)
+			b.until(c.what, 20, func() bool { return x.Heeds > 0 })
+			equal(t, c.what, x.Block.Pos, at(c.hears))
+			b.exit(e, entity.Discarded)
+			for _, x := range []int32{c.first, c.next} {
+				b.blocks.Put(x, 64, 0, "air")
+			}
+		}
+		_, m := b.put("allay", 0.5, 64, 0.5)
+		b.blocks.Put(9, 64, 0, "note_block")
+		b.HearNote(b.level, geom.BlockPos{X: 9, Y: 64})
+		b.pass(2)
+		b.blocks.Put(9, 64, 0, "air")
+		for range 12 {
+			b.pass(1)
+			equal(t, "likes a block that is gone", m.Nature.(*Allay).Heeds, 0)
+		}
+	})
+}
+
 // TestAllaysThrowOnNoteBlocks has a player on a note block to whom an allay throws.
 func TestAllaysThrowOnNoteBlocks(t *testing.T) {
 	inEverySky(t, "allay", func(t *testing.T, b *lab, _ *testSky) {

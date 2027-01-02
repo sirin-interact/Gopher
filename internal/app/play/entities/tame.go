@@ -227,18 +227,33 @@ func joins(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 	}
 }
 
-// guards makes a pet hunt whoever hurts its owner, and whom its owner hurts.
+// guards makes a pet hunt whoever hurts its owner, and assists whom its owner hurts. What came last counts.
 func guards(rank int8) goal {
-	return goal{name: "owner_hurt_by", rank: rank, uses: aims, begin: func(t *thought) bool {
+	return sides("owner_hurt_by", rank, func(t *thought, l *Living) (entity.ID, int32, Aim) {
+		if l.struckAt > l.blamedAt && t.may("owner_hurt") {
+			return 0, 0, ForOwner
+		}
+		return l.attacker, l.blamedAt, ForOwner
+	})
+}
+
+func assists(rank int8) goal {
+	return sides("owner_hurt", rank, func(t *thought, l *Living) (entity.ID, int32, Aim) {
+		if l.struckAt <= l.blamedAt && t.may("owner_hurt_by") {
+			return 0, 0, WithOwner
+		}
+		return l.struck, l.struckAt, WithOwner
+	})
+}
+
+func sides(name string, rank int8, foe func(*thought, *Living) (by entity.ID, at int32, why Aim)) goal {
+	return goal{name: name, rank: rank, uses: aims, begin: func(t *thought) bool {
 		o := t.master()
 		if o == nil || t.m.Nature.(pet).pet().Sits {
 			return false
 		}
-		l, x := LivingOf(o), t.m.Nature.(pet).pet()
-		by, at, why := l.attacker, l.blamedAt, ForOwner
-		if l.struckAt > at {
-			by, at, why = l.struck, l.struckAt, WithOwner
-		}
+		x := t.m.Nature.(pet).pet()
+		by, at, why := foe(t, LivingOf(o))
 		if by == 0 || at == x.heard || o.Age-at > blameTicks {
 			return false
 		}

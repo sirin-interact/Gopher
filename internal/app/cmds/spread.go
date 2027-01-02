@@ -350,7 +350,7 @@ func (c *Commands) safe(f *field, at spot) bool {
 	if info.Fluid != 0 {
 		return false
 	}
-	if tags := c.env.Data.TagsOf("minecraft:block"); tags["minecraft:entities_can_teleport_to"] != nil {
+	if c.env.Data.Knows("minecraft:block", "minecraft:entities_can_teleport_to") {
 		return c.env.Data.Tagged("minecraft:block", "minecraft:entities_can_teleport_to", info.Block)
 	}
 	return !c.env.Data.Tagged("minecraft:block", "minecraft:fire", info.Block)

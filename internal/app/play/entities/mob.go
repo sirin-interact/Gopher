@@ -144,7 +144,7 @@ type thought struct {
 	m     *Mob
 	b     *entity.Body // what becomes of it
 	mount *entity.Body // of the mob that it steers, nil for none
-	under *species     // of that mob
+	under *Mob         // that mob
 	dst   []tick.Intent
 	gait  gait
 	near  *Player // the closest one, nil for nobody
@@ -210,7 +210,10 @@ func (m *Mob) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent 
 		m.Calm = e.Body.Vel
 	}
 	if m.kind == nil && m.pause == 0 && !m.Dead() && len(e.Riders) == 0 && m.attacker == 0 { // or the blame would never end
-		return dst
+		t := &w.now
+		*t = thought{w: w, e: e, m: m, b: &e.Body, dst: dst}
+		t.helpsItself()
+		return t.done()
 	}
 	// Even a dozing mob can have a move to settle without breathing or trying to jump.
 	m.inhaled, m.hopped = m.Air, false
@@ -221,10 +224,22 @@ func (m *Mob) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent 
 		t.dst = append(t.dst, moved(e))
 		t.live()
 	}
-	if len(m.deeds) > 0 {
-		t.dst = append(t.dst, tick.Intent{Kind: tick.Custom, Do: m.work})
+	return t.done()
+}
+
+// done returns what comes of a tick.
+func (t *thought) done() []tick.Intent {
+	if len(t.m.deeds) > 0 {
+		t.dst = append(t.dst, tick.Intent{Kind: tick.Custom, Do: t.m.work})
 	}
 	return t.dst
+}
+
+// helpsItself lets a being that thinks elsewhere, as withers do, pick things up like all others.
+func (t *thought) helpsItself() {
+	if !t.m.Dead() && !t.w.s.Types.Info(t.e.Type).Is("EnderDragon") {
+		t.takesGear()
+	}
 }
 
 func (t *thought) live() {
@@ -240,6 +255,7 @@ func (t *thought) live() {
 		}
 	}
 	if m.kind == nil {
+		t.helpsItself()
 		return
 	}
 	swaps := !m.Dead() && t.refills()
@@ -302,7 +318,7 @@ func (t *thought) live() {
 		t.think()
 	}
 	m.mind.brain.passes()
-	if !m.Dead() && !t.sleeps {
+	if !m.Dead() {
 		t.takesGear() // after all else that may fill a hand
 	}
 	if e.Vehicle != 0 {

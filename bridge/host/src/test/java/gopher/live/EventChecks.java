@@ -90,6 +90,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockIgniteEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.block.BlockRedstoneEvent;
 import org.bukkit.event.entity.ArrowBodyCountChangeEvent;
 import org.bukkit.event.entity.EntityAirChangeEvent;
 import org.bukkit.event.entity.EntityBreakDoorEvent;
@@ -131,6 +132,7 @@ final class EventChecks {
             Map.entry("HopperChoice", "io.papermc.paper.event.inventory.PrepareHopperTransferEvent"),
             Map.entry("PlaylistTurn", "io.papermc.paper.event.block.JukeboxPlaylistAdvanceEvent"),
             Map.entry("Lunge", "io.papermc.paper.event.entity.EntityLungeEvent"),
+            Map.entry("FuseLit", "io.papermc.paper.event.entity.EntityIgniteEvent"),
             Map.entry("AgeLock", "io.papermc.paper.event.player.PlayerToggleEntityAgeLockEvent"),
             Map.entry("BundleChoice", "io.papermc.paper.event.inventory.PlayerBundleItemSelectEvent"),
             Map.entry("AdvancementRevoke", "io.papermc.paper.event.player.PlayerAdvancementCriterionRevokeEvent"),
@@ -810,6 +812,26 @@ final class EventChecks {
         listening(look, () -> holds(!core.place(alice, 30, 64, 30, Material.STONE), "refused"));
         same(List.of(Material.STONE, Material.STONE, Material.AIR), seen);
         same(Material.AIR, block.getType());
+    }
+
+    /** Plugins may say less than no power, which is none. Newer versions of the API refuse such numbers. */
+    public static void noPowerIsLessThanNone() {
+        MemoryCore.Answer[] answer = new MemoryCore.Answer[1];
+        listening(event -> {
+            if (event instanceof BlockRedstoneEvent power) {
+                try {
+                    power.setNewCurrent(-3);
+                } catch (IllegalArgumentException e) {
+                    power.setNewCurrent(0);
+                }
+            }
+        }, () -> answer[0] = core.fire(Events.BlockRedstone.NUMBER, out -> {
+            out.i32(0);
+            out.pos(new Pos(4, 100, 4));
+            out.u8(0);
+            out.u8(15);
+        }));
+        same(0, answer[0].changed().u8());
     }
 
     /** By day the event about a bed begins as a cancelled one, also when a plugin puts somebody to bed. That is not the word of a plugin. */

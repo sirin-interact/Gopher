@@ -2801,7 +2801,7 @@ func TestWhomFoxesFear(t *testing.T) {
 			b.SetMode(p, Survival)
 			e, m := b.put("fox", 0.5, 64, 0.5)
 			k := *m.kind
-			k.hunts, k.goals = nil, slices.DeleteFunc(slices.Clone(k.goals), func(g goal) bool { return g.rank > 2 })
+			k.hunts, k.goals = nil, slices.DeleteFunc(slices.Clone(k.goals), func(g goal) bool { return g.rank > 3 })
 			m.kind = &k
 			o := p.Entity
 			if x.who == "player" {

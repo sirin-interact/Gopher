@@ -300,8 +300,7 @@ func (s *Screen) Loom(st Station) *Window {
 
 // listed checks a tag that older versions lack.
 func listed(c *item.Catalog, tag key.Key, x item.Stack) bool {
-	_, known := c.Data.TagsOf(itemRegistry)[tag]
-	return !known || c.Tagged(itemRegistry, tag, x.Item)
+	return !c.Data.Knows(itemRegistry, tag) || c.Tagged(itemRegistry, tag, x.Item)
 }
 
 func (l *loom) provides(x item.Stack) []registry.ID {
