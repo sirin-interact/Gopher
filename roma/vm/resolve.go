@@ -2,6 +2,7 @@ package vm
 
 import (
 	"strings"
+	"unsafe"
 
 	"github.com/sirin-interact/gopher/roma/classfile"
 )
@@ -36,14 +37,14 @@ func (t *Thread) failed(k *Constant) bool {
 func (t *Thread) ResolveClass(c *Class, i uint16) *Class {
 	k := c.Const(i)
 	if k.Done.Load() {
-		return k.Class
+		return k.Class()
 	}
 	if t.failed(k) {
 		return nil
 	}
 	n := c.File.Pool.Name(i)
 	if n == c.File.Name { // a hidden class has another name than its constant says
-		k.Class = c
+		k.what = unsafe.Pointer(c)
 		k.Done.Store(true)
 		return c
 	}
@@ -64,7 +65,7 @@ func (t *Thread) ResolveClass(c *Class, i uint16) *Class {
 		t.fail(c, i)
 		return nil
 	}
-	k.Class = d
+	k.what = unsafe.Pointer(d)
 	k.Done.Store(true)
 	return d
 }
@@ -113,7 +114,7 @@ func (c *Class) canUse(t *Thread, d, via *Class, access uint16) bool {
 func (t *Thread) ResolveField(c *Class, i uint16) *Field {
 	k := c.Const(i)
 	if k.Done.Load() {
-		return k.Field
+		return k.Field()
 	}
 	if t.failed(k) {
 		return nil
@@ -131,7 +132,7 @@ func (t *Thread) ResolveField(c *Class, i uint16) *Field {
 	case !c.canUse(t, f.Class, d, f.Access):
 		t.Throw("java/lang/IllegalAccessError", "class "+c.External()+" tried to access "+access(f.Access)+"field "+f.Class.External()+"."+name+" ("+homes(c, f.Class)+")")
 	default:
-		k.Field = f
+		k.what = unsafe.Pointer(f)
 		k.Done.Store(true)
 		return f
 	}
@@ -153,7 +154,7 @@ func access(a uint16) string {
 func (t *Thread) ResolveMethod(c *Class, i uint16) *Method {
 	k := c.Const(i)
 	if k.Done.Load() {
-		return k.Method
+		return k.Method()
 	}
 	if t.failed(k) {
 		return nil
@@ -187,7 +188,7 @@ func (t *Thread) ResolveMethod(c *Class, i uint16) *Method {
 				break
 			}
 		}
-		k.Method = m
+		k.what = unsafe.Pointer(m)
 		k.Done.Store(true)
 		return m
 	}

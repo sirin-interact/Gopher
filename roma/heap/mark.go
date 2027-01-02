@@ -252,6 +252,7 @@ func (h *Heap) StartSweep() {
 	n := h.marker.bytes.Load()
 	h.liveBytes.Store(n)
 	h.fresh.Store(0)
+	h.holes.Store(0)
 	// While there is much garbage, the heap may become twice as large until the next time. When collections are rare, they cost nothing, and the
 	// memory is better for others.
 	room, now := n, time.Now()
@@ -282,6 +283,7 @@ func (h *Heap) Sweep() {
 			clear(h.marks[from:min(from+group*markWords, len(h.marks))])
 		}
 	}
+	h.fullest()
 	h.release()
 }
 
@@ -349,27 +351,76 @@ func (h *Heap) sweepBlock(b uint32, state uint8) {
 		h.mu.Lock()
 		h.partial[k] = append(h.partial[k], b)
 		h.mu.Unlock()
+		h.holes.Add(int64((n - uint32(used)) * cellSizes[k]))
 	}
 }
 
-// release gives groups of free blocks back to the system when far more is free than the next cycle will need.
+// release gives free blocks back to the system when more is free than the next cycle will need. Most of what is new goes into the holes
+// between what has survived. The lowest blocks are kept, as they are taken first.
 func (h *Heap) release() {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	keep := h.trigger.Load() + h.trigger.Load()/2
-	for g := len(h.ready) - 1; g >= 0; g-- {
-		if !h.ready[g] {
+	next := h.trigger.Load()
+	keep := max(next/4, next+next/4-h.holes.Load()) / BlockSize
+	for i := range uint32(len(h.open)) {
+		h.mu.Lock()
+		var w uint64
+		for l := h.open[i]; l != 0; l &= l - 1 {
+			b := i*64 + uint32(bits.TrailingZeros64(l))
+			if !h.ready[b/group] || h.clean[b] {
+				continue
+			}
+			if keep--; keep < 0 {
+				w |= l & -l
+			}
+		}
+		n := uint32(bits.OnesCount64(w))
+		h.open[i] &^= w // nobody else gets them while the system works
+		h.freed -= n
+		h.mu.Unlock()
+		if n == 0 {
 			continue
 		}
-		first := uint32(g) * group
-		if first+group > h.count || h.open[first/64]>>(first%64)&(1<<group-1) != 1<<group-1 {
-			continue
+		var kept uint64
+		for l := w; l != 0; {
+			first := uint32(bits.TrailingZeros64(l))
+			run := uint32(bits.TrailingZeros64(^(l >> first)))
+			m := ^uint64(0) >> (64 - run) << first
+			if h.space.Forget(h.from+(i*64+first)*BlockSize, run*BlockSize) != nil {
+				kept |= m
+			}
+			l &^= m
 		}
-		if keep -= group * BlockSize; keep > 0 {
-			continue
+		h.mu.Lock()
+		for l := w &^ kept; l != 0; l &= l - 1 {
+			h.clean[i*64+uint32(bits.TrailingZeros64(l))] = true
 		}
-		if h.space.Decommit(h.from+first*BlockSize, group*BlockSize) == nil {
-			h.ready[g] = false
+		h.open[i] |= w
+		h.freed += n
+		h.hint = min(h.hint, i*64+uint32(bits.TrailingZeros64(w)))
+		h.mu.Unlock()
+	}
+}
+
+// fullest sorts the blocks with holes: the last one is taken first. Those with little in them come late, so that they may become empty, and
+// those with hardly any room come last.
+func (h *Heap) fullest() {
+	for k := range h.partial {
+		n := cellsIn[k]
+		used := func(b uint32) (u uint32) {
+			for _, w := range h.live[b*markWords:][:markWords] {
+				u += uint32(bits.OnesCount64(w))
+			}
+			if u > n-n/8 {
+				return 0
+			}
+			return u
 		}
+		h.mu.Lock()
+		l := h.partial[k]
+		h.partial[k] = nil
+		h.mu.Unlock()
+		slices.SortFunc(l, func(a, b uint32) int { return int(used(a)) - int(used(b)) })
+		h.mu.Lock()
+		h.partial[k] = append(l, h.partial[k]...)
+		h.mu.Unlock()
 	}
 }

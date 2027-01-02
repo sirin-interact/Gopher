@@ -3,6 +3,7 @@ package vm
 import (
 	"sync"
 	"sync/atomic"
+	"unsafe"
 
 	"github.com/sirin-interact/gopher/roma/classfile"
 	"github.com/sirin-interact/gopher/roma/heap"
@@ -68,9 +69,9 @@ type Class struct {
 	pool []atomic.Pointer[constants] // for each 16 entries of the pool of the file, see Const
 
 	itab    atomic.Pointer[itab]
-	byName  atomic.Pointer[map[member]*Method] // declared methods, made when first asked for
-	slots   atomic.Pointer[map[member]*Method] // the vtable by name
-	arrayOf atomic.Pointer[Class]              // the array class with this one as element
+	byName  atomic.Pointer[names] // declared methods, made when first asked for
+	slots   atomic.Pointer[names] // the vtable by name
+	arrayOf atomic.Pointer[Class] // the array class with this one as element
 
 	state     atomic.Int32
 	initLock  sync.Mutex
@@ -84,16 +85,18 @@ func (c *Class) Ready() bool       { return c.state.Load() == Initialised }
 func (c *Class) IsInterface() bool { return c.Access&AccInterface != 0 }
 func (c *Class) IsArray() bool     { return c.Elem != nil }
 
-// Constant is the resolved form of an entry of the constant pool. Done is set last, so whoever sees it sees the rest.
+// Constant is the resolved form of an entry of the constant pool. Done is set last, so whoever sees it sees the rest. There are hundreds of
+// thousands.
 type Constant struct {
 	Done   atomic.Bool
-	Class  *Class
-	Field  *Field
-	Method *Method
-	Value  uint64 // numbers, and references of strings, method types, method handles and dynamic constants
-	Failed Ref    // the exception with which the resolution has ended, guarded by VM.linking
-	Extra  Ref    // the appendix of a call site or of an invokehandle
+	Failed Ref            // the exception with which the resolution has ended, guarded by VM.linking
+	Value  uint64         // numbers, and references of strings, method types, method handles and dynamic constants
+	what   unsafe.Pointer // what an entry of a class, field or method names, each of its own type
 }
+
+func (k *Constant) Class() *Class   { return (*Class)(k.what) }
+func (k *Constant) Field() *Field   { return (*Field)(k.what) }
+func (k *Constant) Method() *Method { return (*Method)(k.what) }
 
 type constants [16]atomic.Pointer[Constant]
 

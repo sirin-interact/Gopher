@@ -90,7 +90,7 @@ func (vm *VM) quick(m *Method, o, i uint16) uint64 {
 // peekClass is ResolveClass for who can neither load a class nor throw: nil says that it has to be tried with a thread.
 func (c *Class) peekClass(i uint16) *Class {
 	if k := c.Const(i); k.Done.Load() {
-		return k.Class
+		return k.Class()
 	}
 	n := c.File.Pool.Name(i)
 	if n == c.File.Name {
@@ -104,7 +104,7 @@ func (c *Class) peekClass(i uint16) *Class {
 
 func (c *Class) peekField(i uint16) *Field {
 	if k := c.Const(i); k.Done.Load() {
-		return k.Field
+		return k.Field()
 	}
 	e := c.File.Pool.At(i)
 	d := c.peekClass(e.A)
@@ -120,7 +120,7 @@ func (c *Class) peekField(i uint16) *Field {
 
 func (c *Class) peekMethod(i uint16) *Method {
 	if k := c.Const(i); k.Done.Load() {
-		return k.Method
+		return k.Method()
 	}
 	e := c.File.Pool.At(i)
 	d := c.peekClass(e.A)

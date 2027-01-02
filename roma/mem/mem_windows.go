@@ -27,6 +27,14 @@ func (s *Space) Decommit(from, size uint32) error {
 	return windows.VirtualFree(uintptr(s.base)+uintptr(from), uintptr(size), windows.MEM_DECOMMIT)
 }
 
+// Forget gives the memory of a part back, which stays usable and is zero from then on.
+func (s *Space) Forget(from, size uint32) error {
+	if err := s.Decommit(from, size); err != nil {
+		return err
+	}
+	return s.Commit(from, size)
+}
+
 // Close ends the use of the space.
 func (s *Space) Close() error { return windows.VirtualFree(uintptr(s.base), 0, windows.MEM_RELEASE) }
 

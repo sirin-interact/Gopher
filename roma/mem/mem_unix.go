@@ -4,6 +4,7 @@ package mem
 
 import (
 	"os"
+	"runtime"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -26,6 +27,15 @@ func (s *Space) Commit(from, size uint32) error {
 // Decommit gives the memory of a part back. It is zero after the next Commit.
 func (s *Space) Decommit(from, size uint32) error {
 	_, err := unix.MmapPtr(-1, 0, unsafe.Add(s.base, uintptr(from)), uintptr(size), unix.PROT_NONE, unix.MAP_PRIVATE|unix.MAP_ANON|unix.MAP_NORESERVE|unix.MAP_FIXED)
+	return err
+}
+
+// Forget gives the memory of a part back, which stays usable and is zero from then on.
+func (s *Space) Forget(from, size uint32) error {
+	if runtime.GOOS == "linux" {
+		return unix.Madvise(s.bytes(from, size), unix.MADV_DONTNEED)
+	}
+	_, err := unix.MmapPtr(-1, 0, unsafe.Add(s.base, uintptr(from)), uintptr(size), unix.PROT_READ|unix.PROT_WRITE, unix.MAP_PRIVATE|unix.MAP_ANON|unix.MAP_NORESERVE|unix.MAP_FIXED)
 	return err
 }
 

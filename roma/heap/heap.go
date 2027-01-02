@@ -103,7 +103,8 @@ type Heap struct {
 	open    []uint64   // bit for each free block
 	ready   []bool     // groups that are committed
 	partial [classes][]uint32
-	freed   uint32 // number of free blocks
+	holes   atomic.Int64 // bytes that the last sweep has found free in blocks with objects
+	freed   uint32       // number of free blocks
 	hint    uint32
 	cycle   uint8 // changes when a sweep begins
 
@@ -283,7 +284,11 @@ func (h *Heap) takeBlock(k uint32) (uint32, bool) {
 			b := l[len(l)-1]
 			h.partial[k] = l[:len(l)-1]
 			h.mu.Unlock()
-			h.took(BlockSize / 2) // about half of it is free
+			used := uint32(0)
+			for _, w := range h.live[b*markWords:][:markWords] {
+				used += uint32(bits.OnesCount64(w))
+			}
+			h.took(int64((cellsIn[k] - min(used, cellsIn[k])) * cellSizes[k]))
 			return b, true
 		}
 		h.mu.Unlock()
@@ -308,6 +313,9 @@ func (h *Heap) took(n int64) {
 		h.Ask()
 	}
 }
+
+// Due reports whether so much was given out that a collection makes sense. Somebody may have asked for one just before another began.
+func (h *Heap) Due() bool { return h.fresh.Load() > h.trigger.Load() }
 
 // Ask wants a collection soon.
 func (h *Heap) Ask() {
@@ -528,6 +536,11 @@ func (h *Heap) Stats() Stats {
 	for _, r := range h.ready {
 		if r {
 			s.Committed += group * BlockSize
+		}
+	}
+	for b := range h.count {
+		if h.ready[b/group] && h.clean[b] && h.open[b/64]>>(b%64)&1 != 0 {
+			s.Committed -= BlockSize
 		}
 	}
 	return s

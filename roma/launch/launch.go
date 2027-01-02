@@ -314,7 +314,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	if os.Getenv("GOGC") == "" { // it has much garbage while the program starts, and little afterwards
 		debug.SetGCPercent(100)
 		time.AfterFunc(30*time.Second, func() {
-			debug.SetGCPercent(50)
+			debug.SetGCPercent(25)
 			debug.FreeOSMemory()
 		})
 	}

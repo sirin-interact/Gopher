@@ -1,8 +1,56 @@
 package vm
 
-import "strings"
+import (
+	"hash/maphash"
+	"math"
+	"strings"
+)
 
-type member struct{ name, desc string }
+// names finds methods of a list by name and descriptor: places in the list plus one, by hash. There are as many of these as classes, so they
+// are small.
+type names []uint16
+
+var namesSeed = maphash.MakeSeed()
+
+func hashOf(name, desc string) uint64 {
+	return maphash.String(namesSeed, name) + 31*maphash.String(namesSeed, desc)
+}
+
+// nameAll makes the table of a list. Of two methods with the same name the later one counts, unless better says otherwise.
+func nameAll(l []*Method, better func(old *Method) bool) *names {
+	n := 4
+	for n < len(l)+len(l)/2 {
+		n *= 2
+	}
+	t := make(names, n)
+	for i, m := range l[:min(len(l), math.MaxUint16)] {
+		h := hashOf(m.Name, m.Desc) & uint64(n-1)
+		for ; t[h] != 0; h = (h + 1) & uint64(n-1) {
+			if o := l[t[h]-1]; o.Name == m.Name && o.Desc == m.Desc {
+				break
+			}
+		}
+		if t[h] == 0 || better(l[t[h]-1]) {
+			t[h] = uint16(i + 1)
+		}
+	}
+	return &t
+}
+
+func (t names) find(l []*Method, name, desc string) *Method {
+	mask := uint64(len(t) - 1)
+	for h := hashOf(name, desc) & mask; t[h] != 0; h = (h + 1) & mask {
+		if m := l[t[h]-1]; m.Name == name && m.Desc == desc {
+			return m
+		}
+	}
+	for _, m := range l[min(len(l), math.MaxUint16):] {
+		if m.Name == name && m.Desc == desc {
+			return m
+		}
+	}
+	return nil
+}
 
 // Declared returns the method of this class alone.
 func (c *Class) Declared(name, desc string) *Method {
@@ -16,14 +64,10 @@ func (c *Class) Declared(name, desc string) *Method {
 	}
 	l := c.byName.Load()
 	if l == nil {
-		k := make(map[member]*Method, len(c.Methods))
-		for _, m := range c.Methods {
-			k[member{m.Name, m.Desc}] = m
-		}
-		l = &k
+		l = nameAll(c.Methods, func(*Method) bool { return true })
 		c.byName.Store(l)
 	}
-	return (*l)[member{name, desc}]
+	return l.find(c.Methods, name, desc)
 }
 
 // FindMethod looks a method up as 5.4.3.3 says: in the class and above it, then in its interfaces. For an interface it does what 5.4.3.4
@@ -85,16 +129,10 @@ func (c *Class) FindField(name, desc string) *Field {
 func (c *Class) slot(name, desc string) *Method {
 	l := c.slots.Load()
 	if l == nil {
-		k := make(map[member]*Method, len(c.VTable))
-		for _, m := range c.VTable {
-			if old := k[member{m.Name, m.Desc}]; old == nil || old.Access&AccPublic == 0 {
-				k[member{m.Name, m.Desc}] = m
-			}
-		}
-		l = &k
+		l = nameAll(c.VTable, func(old *Method) bool { return old.Access&AccPublic == 0 })
 		c.slots.Store(l)
 	}
-	return (*l)[member{name, desc}]
+	return l.find(c.VTable, name, desc)
 }
 
 // SelectInterface finds the method that runs for the interface method m on an object of class c, 5.4.6, and remembers it in the itab.

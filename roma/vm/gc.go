@@ -41,6 +41,10 @@ func (c *collector) start(vm *VM) {
 				c.mu.Unlock()
 				return
 			}
+			if !c.wanted && !vm.Options.Stress && !vm.Heap.Due() {
+				c.mu.Unlock()
+				continue
+			}
 			c.begun++
 			soft := c.soft
 			c.wanted, c.soft = false, false
