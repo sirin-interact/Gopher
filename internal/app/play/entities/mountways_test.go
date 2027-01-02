@@ -315,11 +315,11 @@ func TestLlamasSpitOrRun(t *testing.T) {
 			e, m := b.put(name, 0.5, 64, 0.5)
 			b.pass(3)
 			b.Hurt(e, Source{Type: b.Damage(mobAttack).Type, By: foe}, 1)
-			ran := false
-			after := b.until(name+" spits", 160, func() bool {
+			ran, after := false, 0
+			for ; after < 45 && len(b.of("llama_spit")) == 0; after++ {
+				b.pass(1)
 				ran = ran || m.mind.pace == 2 && len(m.mind.way) > 0
-				return len(b.of("llama_spit")) > 0
-			})
+			}
 			equal(t, name+" runs", ran, name == "trader_llama")
 			equal(t, name+" spits soon", after < 45, name == "llama")
 			for _, o := range append(b.of("llama_spit"), e, foe) {
