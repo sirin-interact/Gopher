@@ -213,7 +213,10 @@ const temptedNear = 2.5 // blocks from the food at which most beings stop
 // tempts is tempted for a being that stops at some distance.
 func tempts(rank int8, pace, near float64) goal {
 	return lured(goal{name: "tempt", rank: rank, run: func(t *thought) {
-		o := t.feeder()
+		o, near := t.feeder(), near
+		if t.m.Baby() {
+			near = temptedNear
+		}
 		t.lookAtEntity(o, mostHeadTurn+20)
 		if t.m.kind.nudges && t.free() {
 			t.chase(o, pace, 0)
@@ -344,6 +347,16 @@ func (t *thought) closest(side, up float64, fits func(*entity.Entity, *Mob) bool
 	return best
 }
 
+// pursues reports whether a being has begun a goal of that name.
+func (t *thought) pursues(name string) bool {
+	for i := range t.m.kind.goals {
+		if t.m.mind.goals>>i&1 != 0 && t.m.kind.goals[i].name == name {
+			return true
+		}
+	}
+	return false
+}
+
 // closestOf is closest for beings of some types.
 func (t *thought) closestOf(kinds []registry.ID, side, up float64, fits func(*entity.Entity, *Mob) bool) (best *entity.Entity) {
 	if t.w.room.has(kinds) {
@@ -404,17 +417,7 @@ func breeds(rank int8, pace float64) goal {
 	}, end: halts}
 }
 
-// errs reports whether a being is on its way because of a goal that is more important than one with this rank, such as food.
-func (t *thought) errs(rank int8) bool {
-	for i := range t.m.kind.goals {
-		if g := &t.m.kind.goals[i]; t.m.mind.goals>>i&1 != 0 && g.rank < rank && g.uses&walks != 0 {
-			return true
-		}
-	}
-	return false
-}
-
-// followsParent keeps babies close to somebody grown up.
+// followsParent keeps babies close to somebody grown up, now and then also while they run from a blow or go to their food.
 func followsParent(rank int8, pace float64) goal {
 	const side, up, near, far = 8, 4, 9, 256
 	return goal{name: "follow_parent", rank: rank, begin: func(t *thought) bool {
@@ -435,9 +438,6 @@ func followsParent(rank int8, pace float64) goal {
 		d := between(o.Body.Pos, t.b.Pos)
 		return d >= near && d <= far
 	}, run: func(t *thought) {
-		if t.errs(rank) {
-			return
-		}
 		if t.m.mind.retry--; t.m.mind.retry <= 0 && t.mayLook() {
 			t.m.mind.retry = 5
 			o, _ := t.mob(t.m.mind.parent)
