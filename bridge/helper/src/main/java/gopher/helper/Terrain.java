@@ -6,6 +6,7 @@ import static gopher.helper.Reflect.get;
 import static gopher.helper.Reflect.getStatic;
 
 import gopher.helper.ChunkForm.Finished;
+import gopher.helper.Shaper.Shape;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -58,7 +59,7 @@ final class Terrain {
     }
 
     /** A chunk for which there was no room yet. */
-    private record Asked(Dimension dimension, int x, int z, boolean old, long since, CompletableFuture<Finished> made) {
+    private record Asked(Dimension dimension, int x, int z, boolean old, List<Shape> shapes, long since, CompletableFuture<Finished> made) {
     }
 
     private final World world;
@@ -87,12 +88,17 @@ final class Terrain {
 
     /** Finishes a chunk. An old one was finished in an earlier version. */
     CompletableFuture<Made> chunk(String dimension, int x, int z, boolean old) {
+        return chunk(dimension, x, z, old, List.of());
+    }
+
+    /** Somebody else may have shaped it, and then also those around. */
+    CompletableFuture<Made> chunk(String dimension, int x, int z, boolean old, List<Shape> shapes) {
         return ask(() -> {
             Dimension found = dimensions.get(dimension);
             if (found == null) {
                 return CompletableFuture.failedFuture(new IOException("the world has no dimension " + dimension));
             }
-            Asked next = new Asked(found, x, z, old, System.nanoTime(), new CompletableFuture<>());
+            Asked next = new Asked(found, x, z, old, shapes, System.nanoTime(), new CompletableFuture<>());
             asked.add(next);
             changed = true;
             return next.made.thenApply(chunk -> new Made(found, chunk));
@@ -322,7 +328,7 @@ final class Terrain {
         }
         Asked one = asked.remove(next);
         changed = true;
-        one.dimension.request(one.x, one.z, one.old).whenComplete((chunk, problem) -> {
+        one.dimension.request(one.x, one.z, one.old, one.shapes).whenComplete((chunk, problem) -> {
             if (problem == null) {
                 one.made.complete(chunk);
             } else {

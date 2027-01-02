@@ -109,6 +109,11 @@ func (r realm) SetHardcore(l *tick.Level, on bool) {
 	all.SetDifficulty(l, all.Difficulty(l)) // it may be hard from now on, which clients have to know
 }
 
+func (r realm) Parts(l *tick.Level) port.Parts {
+	usual, _ := r.levels.generator(l.Dim)
+	return r.land(l).partsOf(usual)
+}
+
 func (r realm) SetParts(l *tick.Level, parts port.Parts) { r.land(l).parts.Store(&parts) }
 
 // Create opens the folder of a world, or makes it, and chooses the spawn of a new one unless a plugin has done so.
@@ -445,31 +450,51 @@ func (s *levels) maker(d *world.Dimension) (port.Generator, error) {
 			return nil, err
 		}
 	}
-	made, _ := s.generator(d)
-	trimmer, trims := made.(port.Trimmer) // layers have only one part
-	return s.game.api.Maker(w, func() (port.Generator, error) {
-		parts := l.wanted()
-		switch {
-		case parts&port.Noise == 0:
+	usual, _ := s.generator(d) // asked here, because the chunks are made on other goroutines and may outlive their world
+	return s.game.api.Maker(w, func(shape port.Shaper) (port.Generator, error) {
+		parts := l.partsOf(usual)
+		if parts == 0 {
 			return nil, nil
-		case err != nil:
+		}
+		if err != nil {
 			return nil, err
-		case trims:
-			return under, trimmer.Trim(d.Key, port.AllParts&^parts)
+		}
+		if trimmer, ok := usual.(port.Trimmer); ok { // layers have only one part
+			if err := trimmer.Trim(d.Key, port.AllParts&^parts); err != nil {
+				return nil, err
+			}
+		}
+		if parts&port.Noise == 0 {
+			return shaped{usual.(port.Grower), shape}, nil
 		}
 		return under, nil
 	}), nil
 }
 
-// wanted are the parts of its land that the game makes for a plugin.
-func (l *land) wanted() port.Parts {
-	switch said := l.parts.Load(); {
-	case said != nil:
-		return *said
-	case l.layered:
-		return port.AllParts
+// partsOf are those of its land that the game makes for a plugin, when usual makes what there is without one. Any goroutine may ask.
+func (l *land) partsOf(usual port.Generator) (parts port.Parts) {
+	if said := l.parts.Load(); said != nil {
+		parts = *said
+	} else if l.layered {
+		parts = port.AllParts
+	}
+	if parts&port.Noise != 0 {
+		return parts
+	}
+	if grower, ok := usual.(port.Grower); ok {
+		return parts & grower.Grows()
 	}
 	return 0
+}
+
+// shaped is land that a plugin shapes and the game goes on with.
+type shaped struct {
+	port.Grower
+	shape port.Shaper
+}
+
+func (g shaped) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
+	return g.Grow(ctx, d, p, g.shape)
 }
 
 // ground is generator with the bedrock and the snow that the owner wants.

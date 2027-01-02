@@ -697,6 +697,7 @@ func (x *atlas) Save(*tick.Level, bool) error {
 	return x.fail
 }
 
+func (x *atlas) Parts(*tick.Level) port.Parts             { return x.parts }
 func (x *atlas) SetParts(_ *tick.Level, parts port.Parts) { x.parts = parts }
 
 func (x *atlas) Haven() *tick.Level     { return x.haven }

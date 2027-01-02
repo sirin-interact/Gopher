@@ -295,6 +295,15 @@ func appendLight(b []byte, name string, l *world.Levels) []byte {
 	return append(b, l[:]...)
 }
 
+// Encode returns a chunk as it is in the files, not compressed, and without entities.
+func Encode(d *registry.Data, c *world.Column) ([]byte, error) {
+	to, err := newDialect(d)
+	if err != nil {
+		return nil, err
+	}
+	return to.appendChunk(nil, to.freeze(c, nil, 0)), nil
+}
+
 func (c *dialect) appendChunk(b []byte, im *world.Image) []byte {
 	p := packers.Get().(*packer)
 	defer packers.Put(p)

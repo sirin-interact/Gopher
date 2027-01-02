@@ -163,6 +163,7 @@ type Worlds interface {
 	Hardcore(*tick.Level) bool
 	SetHardcore(l *tick.Level, on bool)
 	// SetParts says what the generator of a plugin leaves to the game. It comes before the first chunk.
+	Parts(l *tick.Level) port.Parts
 	SetParts(l *tick.Level, parts port.Parts)
 }
 

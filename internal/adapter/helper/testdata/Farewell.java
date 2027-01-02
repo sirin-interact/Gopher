@@ -5,6 +5,7 @@ import static gopher.helper.Reflect.get;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
@@ -49,7 +50,7 @@ final class Farewell {
         Queue<Runnable> tasks = (Queue<Runnable>) get(terrain, "tasks");
         tasks.add(() -> {
             try {
-                dimension.request(2, 1, false);
+                dimension.request(2, 1, false, List.of());
                 dimension.tick(false, true);
             } catch (IOException e) {
                 throw new IllegalStateException(e);

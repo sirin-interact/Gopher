@@ -55,6 +55,7 @@ func (s *site) newHelper() *helper.Helper {
 		Log:          slog.New(records{logger: s.log}),
 		Cache:        startDir,
 		Preparing:    s.shares.HelperRuns,
+		Encode:       func(c *world.Column) ([]byte, error) { return anvil.Encode(s.data, c) },
 		Running: func(on bool) {
 			first.Do(s.introduceHelper)
 			s.shares.HelperRuns(on)

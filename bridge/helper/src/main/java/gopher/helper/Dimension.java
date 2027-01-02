@@ -11,6 +11,7 @@ import static gopher.helper.Reflect.implement;
 import static gopher.helper.Reflect.set;
 
 import gopher.helper.ChunkForm.Finished;
+import gopher.helper.Shaper.Shape;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -22,14 +23,17 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -147,6 +151,7 @@ final class Dimension implements Source {
         final CompletableFuture<Finished> finished = new CompletableFuture<>();
         final long askedAt = System.currentTimeMillis() / 1000;
         boolean old;
+        List<Shape> shapes;
         long since;
 
         Wanted(int x, int z, Object position) {
@@ -161,7 +166,11 @@ final class Dimension implements Source {
     private final Object chunks;
     private final Object map;
     private final Object storage;
+    private final Function<Object, Object> tickets;
     private final Object ticket;
+    private Object shapeTicket; // with which a chunk gets no further than its shape
+    /** For how many wanted chunks each one is held until it has the shape of somebody else. */
+    private final Map<Long, Integer> held = new HashMap<>();
     private final Object lastStep;
     private final Executor background;
     private final Executor files;
@@ -177,6 +186,10 @@ final class Dimension implements Source {
     /** Released chunks that the game still has because of others. It would not make them again. */
     private final Map<Long, Wanted> released = new HashMap<>();
     private final Surroundings surroundings;
+    /** Chunks whose surroundings have the shape that somebody else wants. */
+    private final Queue<Wanted> shaped = new ConcurrentLinkedQueue<>();
+    private final Supplier<Shaper> shapers;
+    private volatile Shaper shaper; // from the first such chunk on
 
     Dimension(Object level, Object registries, Object access, Path folder) {
         form = new ChunkForm(level, registries);
@@ -184,13 +197,16 @@ final class Dimension implements Source {
         map = get(chunks, "chunkMap");
         background = (Executor) callStatic(game("util.Util"), "backgroundExecutor");
         files = (Executor) callStatic(game("util.Util"), "ioPool");
+        shapers = () -> new Shaper(level, registries, background);
         later = CompletableFuture.delayedExecutor(2, TimeUnit.SECONDS, background);
         lastStep = getStatic(game("world.level.chunk.status.ChunkStatus"), "SPAWN");
         Class<?> kind = game("server.level.TicketType");
         Class<?> levels = game("server.level.ChunkLevel");
         int distance = (Integer) callStatic(levels, "byStatus", lastStep);
         surroundings = new Surroundings((Integer) getStatic(levels, "MAX_LEVEL") - distance);
-        ticket = construct(game("server.level.Ticket"), construct(kind, getStatic(kind, "NO_TIMEOUT"), getStatic(kind, "FLAG_LOADING")), distance);
+        tickets = step -> construct(game("server.level.Ticket"), construct(kind, getStatic(kind, "NO_TIMEOUT"), getStatic(kind, "FLAG_LOADING")),
+            callStatic(levels, "byStatus", step));
+        ticket = tickets.apply(lastStep);
 
         Path scratch = ((Path) call(access, "getDimensionPath", call(level, "dimension"))).resolve(REGION);
         world = new Regions(folder.resolve(REGION));
@@ -236,7 +252,7 @@ final class Dimension implements Source {
     }
 
     /** An old chunk was finished in an earlier version, so the files of the world have it already. */
-    CompletableFuture<Finished> request(int x, int z, boolean old) {
+    CompletableFuture<Finished> request(int x, int z, boolean old, List<Shape> shapes) {
         Wanted known = wanted.getOrDefault(key(x, z), released.get(key(x, z)));
         if (known != null) {
             return known.finished;
@@ -245,10 +261,58 @@ final class Dimension implements Source {
         chunk.old = old;
         surroundings.add(x, z);
         wanted.put(key(x, z), chunk);
-        call(chunks, "addTicket", ticket, chunk.position);
-        CompletableFuture<?> made = (CompletableFuture<?>) call(chunks, "getChunkFutureMainThread", x, z, lastStep, true);
-        made.whenComplete((result, problem) -> finish(chunk, result, problem));
+        if (shapes.isEmpty()) {
+            finish(chunk);
+        } else {
+            shape(chunk, shapes);
+        }
         return chunk.finished;
+    }
+
+    private CompletableFuture<?> made(int x, int z, Object step) {
+        return (CompletableFuture<?>) call(chunks, "getChunkFutureMainThread", x, z, step, true);
+    }
+
+    private void finish(Wanted chunk) {
+        call(chunks, "addTicket", ticket, chunk.position);
+        made(chunk.x, chunk.z, lastStep).whenComplete((result, problem) -> finish(chunk, result, problem));
+    }
+
+    /** Lets the game shape the chunks of which a finished one holds something, and changes them before it goes on with any. */
+    private void shape(Wanted chunk, List<Shape> shapes) {
+        if (shaper == null) {
+            shaper = shapers.get();
+            shapeTicket = tickets.apply(shaper.step);
+        }
+        for (Shape shape : shapes) {
+            if (held.merge(key(shape.x(), shape.z()), 1, Integer::sum) == 1) {
+                call(chunks, "addTicket", shapeTicket, position(shape.x(), shape.z()));
+            }
+        }
+        chunk.shapes = shapes;
+        CompletableFuture<?>[] all = new CompletableFuture<?>[shapes.size()];
+        for (int i = 0; i < all.length; i++) {
+            Shape shape = shapes.get(i);
+            all[i] = made(shape.x(), shape.z(), shaper.step).thenCompose(result -> {
+                Object begun = call(result, "orElse", (Object) null);
+                return begun == null || stored.containsKey(key(shape.x(), shape.z())) || !isNew(shape.x(), shape.z())
+                    ? CompletableFuture.completedFuture(null) : shaper.shape(key(shape.x(), shape.z()), begun, shape);
+            });
+        }
+        CompletableFuture.allOf(all).whenComplete((nothing, problem) -> {
+            if (problem != null) {
+                chunk.finished.completeExceptionally(problem);
+            }
+            shaped.add(chunk);
+        });
+    }
+
+    private void letGo(List<Shape> shapes) {
+        for (Shape shape : shapes) {
+            if (held.merge(key(shape.x(), shape.z()), -1, (a, b) -> a + b == 0 ? null : a + b) == null) {
+                call(get(chunks, "ticketStorage"), "removeTicket", shapeTicket, position(shape.x(), shape.z()));
+            }
+        }
     }
 
     /** Returns how much memory the game would need for one more chunk and those around it, besides what it needs anyway, or anything above most. */
@@ -277,7 +341,14 @@ final class Dimension implements Source {
     }
 
     boolean poll() {
-        return (Boolean) call(chunks, "pollTask");
+        Wanted chunk = shaped.poll();
+        if (chunk != null) {
+            if (!chunk.finished.isDone()) {
+                finish(chunk);
+            }
+            letGo(chunk.shapes);
+        }
+        return (Boolean) call(chunks, "pollTask") || chunk != null;
     }
 
     /** Lets go of old chunks, and with them of everything around them. */
@@ -442,6 +513,7 @@ final class Dimension implements Source {
         int z = z(position);
         long key = key(x, z);
         boolean fresh = !stored.containsKey(key) && isNew(x, z);
+        boolean bare = shaper != null && shaper.forget(key);
         Integer now = (int) (System.currentTimeMillis() / 1000);
         stored.put(key, now);
         CompletableFuture<Object> content = new CompletableFuture<>();
@@ -453,7 +525,8 @@ final class Dimension implements Source {
                     content.complete(existing(position).join());
                     return CompletableFuture.<Object>completedFuture(null);
                 }
-                Object kept = fresh && ALONE.contains(Fixers.status(packed)) ? null : packed;
+                String status = Fixers.status(packed);
+                Object kept = fresh && (ALONE.contains(status) || bare && status.equals(shaper.step.toString())) ? null : packed;
                 content.complete(kept);
                 if (kept == null) {
                     return CompletableFuture.<Object>completedFuture(null); // our files have nothing of it

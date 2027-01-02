@@ -47,7 +47,7 @@ func (h *Helper) Remake(ctx context.Context, d *world.Dimension, seed *int64, p 
 		return nil, err
 	}
 	defer leave()
-	c, _, err := h.generate(ctx, name, d, p)
+	c, _, err := h.generate(ctx, name, d, p, nil)
 	return c, err
 }
 

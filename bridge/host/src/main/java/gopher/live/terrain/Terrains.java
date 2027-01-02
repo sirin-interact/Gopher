@@ -50,7 +50,7 @@ public final class Terrains {
 
     /** What the core puts underneath, empty for nothing. */
     private static String under(ChunkGenerator generator, String usual) {
-        return generator == null || generator.shouldGenerateNoise() || Parts.sayNoiseByChunk(generator) ? usual : "";
+        return generator == null || Parts.any(generator) ? usual : "";
     }
 
     /** The core announces the new world before it answers. */
@@ -91,6 +91,7 @@ public final class Terrains {
         world.terrain(terrain);
         if (terrain.generator() != null) {
             world.field("parts", Parts.of(terrain.generator(), world));
+            terrain.leave(world.field("parts") instanceof Number made ? made.intValue() : 0);
             world.getPopulators().addAll(terrain.generator().getDefaultPopulators(world));
         }
         PluginHost.current().subscriptions().refresh();
