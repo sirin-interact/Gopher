@@ -148,7 +148,7 @@ func (x *eavesdropper) sculk() {
 	x.order("summon minecraft:cow %d %d %d {NoAI:1b}", catalyst.X+2, catalyst.Y, catalyst.Z)
 	x.alice.sees("minecraft:cow")
 	x.order("kill @e[type=cow]")
-	x.hears("Heard SculkBloomEvent at SCULK_CATALYST")
+	x.hears("Heard SculkBloomEvent at AIR")
 	x.alice.until("sculk veins", func() bool {
 		name := fmt.Sprint(x.alice.block(geom.BlockPos{X: catalyst.X + 2, Y: catalyst.Y, Z: catalyst.Z}))
 		return strings.Contains(name, "sculk") || strings.Contains(fmt.Sprint(x.alice.block(geom.BlockPos{X: catalyst.X + 2, Y: catalyst.Y - 1, Z: catalyst.Z})), "sculk")
