@@ -1154,7 +1154,11 @@ func (e *emitter) instruction(n int32, b *block, i int32) {
 		}
 		c.Int(0)
 		e.get(d - size)
-		e.store(uint16(word), qPutStatic8, qPutStatic8, uint32(arg))
+		volatile := uint16(qPutStatic8)
+		if x := e.m.Class.Const(uint16(in.A)).Field(); x != nil && !x.Volatile() {
+			volatile = 0xff00 // none of them
+		}
+		e.store(uint16(word), qPutStatic8, volatile, uint32(arg))
 
 	case op.New:
 		if uint16(word) != qNew {

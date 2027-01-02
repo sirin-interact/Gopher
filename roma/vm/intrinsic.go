@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"runtime"
 	"strings"
 
 	"github.com/sirin-interact/gopher/roma/heap"
@@ -489,6 +490,9 @@ func init() {
 			return true
 		}
 		i[u+"put"+t.name+"Volatile(Ljava/lang/Object;J"+t.desc+")V"] = put(true)
+		for _, n := range []string{"Release", "Opaque"} { // all stores of amd64 are in order
+			i[u+"put"+t.name+n+"(Ljava/lang/Object;J"+t.desc+")V"] = put(runtime.GOARCH != "amd64")
+		}
 		if t.name != "Int" && t.name != "Long" && t.name != "Reference" {
 			continue
 		}
