@@ -34,16 +34,22 @@ final class WatchedPipeline implements InvocationHandler {
     }
 
     private final ChannelPipeline pipeline;
+    private final Runnable changing;
     private final Runnable changed;
 
-    private WatchedPipeline(ChannelPipeline pipeline, Runnable changed) {
+    private WatchedPipeline(ChannelPipeline pipeline, Runnable changing, Runnable changed) {
         this.pipeline = pipeline;
+        this.changing = changing;
         this.changed = changed;
     }
 
     static ChannelPipeline of(ChannelPipeline pipeline, Runnable changed) {
+        return of(pipeline, () -> {}, changed);
+    }
+
+    static ChannelPipeline of(ChannelPipeline pipeline, Runnable changing, Runnable changed) {
         return (ChannelPipeline) Proxy.newProxyInstance(WatchedPipeline.class.getClassLoader(),
-                new Class<?>[] {ChannelPipeline.class}, new WatchedPipeline(pipeline, changed));
+                new Class<?>[] {ChannelPipeline.class}, new WatchedPipeline(pipeline, changing, changed));
     }
 
     /** Whether a handler comes from a plugin. Those of the game and of Netty are defined by our own loader. */
@@ -53,13 +59,18 @@ final class WatchedPipeline implements InvocationHandler {
 
     @Override
     public Object invoke(Object self, Method method, Object[] arguments) throws Throwable {
+        String name = method.getName();
+        boolean edit = name.startsWith("add") || name.startsWith("remove") || name.startsWith("replace");
+        if (edit) {
+            changing.run();
+        }
         Object result;
         try {
             result = method.invoke(pipeline, arguments);
         } catch (InvocationTargetException e) {
             Throwable cause = e.getCause();
             // A bulk add may have installed some handlers before Netty rejected the next one.
-            if (method.isVarArgs() && method.getName().startsWith("add")) {
+            if (edit) {
                 try {
                     changed.run();
                 } catch (Throwable failure) {
@@ -70,8 +81,7 @@ final class WatchedPipeline implements InvocationHandler {
             }
             throw cause;
         }
-        String name = method.getName();
-        if (name.startsWith("add") || name.startsWith("remove") || name.startsWith("replace")) {
+        if (edit) {
             changed.run();
         }
         return result == pipeline ? self : result;

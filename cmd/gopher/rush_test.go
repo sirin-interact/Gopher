@@ -27,7 +27,7 @@ func testRush(t *testing.T, version string) {
 	e := snooping(t, version, "", "max-players=100\n")
 	e.command("snoop rush")
 	e.says("The rush begins")
-	kinds := []string{"Slow", "Failing", "Quick", "Quick", "Quick"}
+	kinds := []string{"Slow", "Failing", "Quick", "Listening", "Talking"}
 	var jobs sync.WaitGroup
 	for i := range players {
 		name := fmt.Sprint(kinds[i%len(kinds)], i)

@@ -34,8 +34,8 @@ class ChunkDictionaryTest {
         Arrays.fill(source, (byte) 3);
         dictionary.define(ID, ByteBuffer.wrap(source), false);
         var newer = dictionary.resolve(grant(3));
-        ByteBuf a = slow.copy(UnpooledByteBufAllocator.DEFAULT);
-        ByteBuf b = other.copy(UnpooledByteBufAllocator.DEFAULT);
+        ByteBuf a = slow.view(UnpooledByteBufAllocator.DEFAULT);
+        ByteBuf b = other.view(UnpooledByteBufAllocator.DEFAULT);
         ByteBuf direct = UnpooledByteBufAllocator.DEFAULT.directBuffer(SIZE + 1);
         try {
             assertTrue(slow.matches(a));
