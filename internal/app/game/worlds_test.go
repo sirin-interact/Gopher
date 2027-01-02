@@ -1265,7 +1265,7 @@ func TestPluginsSendPlayersAwayAtAnyTime(t *testing.T) {
 			continue // in every tick
 		}
 		h.On(kind, func(e event.Event) {
-			if at < 0 || !r.server.Engine().OnTick() || !isAbout(e) {
+			if !r.server.Engine().OnTick() || at < 0 || !isAbout(e) { // new land is announced on other goroutines
 				return
 			}
 			name := reflect.TypeOf(e).Elem().Name()
