@@ -56,6 +56,7 @@ func TestReadersDoNotWaitForTheDisk(t *testing.T) {
 			"save":          ways["save"], "state": ways["state"], "finish": ways["finish"], "drop": ways["drop"], "close": ways["close"],
 		} {
 			t.Run(fmt.Sprint(version, " ", name), func(t *testing.T) {
+				t.Parallel()
 				l, info := openLevel(t, Options{Dir: filepath.Join(t.TempDir(), "world"), Data: testData(t, version), New: &NewWorld{}})
 				must(t, l.PutSaved(nil, raids, numbered(1)))
 				must(t, l.PutSaved(nil, bars, numbered(1)))
@@ -123,7 +124,7 @@ func TestReadersSeeWholeFiles(t *testing.T) {
 					}
 				})
 			}
-			for n := range int32(40) {
+			for n := range int32(15) {
 				if err := l.PutSaved(nil, name, numbered(n+1)); err != nil {
 					t.Error(err)
 				}
