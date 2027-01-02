@@ -528,7 +528,7 @@ func (s *Entities) setVelocity(e *entity.Entity, v, told geom.Vec3) {
 	}
 }
 
-// Look turns an entity. It asks nobody, and turns nobody along.
+// Look turns an entity.
 func (s *Entities) Look(e *entity.Entity, r geom.Rot) {
 	s.shifts(e)
 	r = turned(r)
