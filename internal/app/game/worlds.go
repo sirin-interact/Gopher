@@ -464,7 +464,7 @@ func (s *levels) finish(d *world.Dimension) (f finish) {
 		return f
 	}
 	if l.settings.TreeSnow {
-		f.snow = s.game.blocks.TreeSnow()
+		f.snow = s.game.blocks.TreeSnow(s.game.seaLevel(l))
 	}
 	switch {
 	case !l.settings.FlatBedrock:

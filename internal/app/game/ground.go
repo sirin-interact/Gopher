@@ -36,6 +36,7 @@ func (g *Game) addBlocks(table *block.Table) (err error) {
 		SignsAsk: true, Books: g.bookAt, Texts: func(at blocks.Place, t any) any { return g.commands.TextAt(at.Level, at.Pos, t) },
 		Feat: g.progress.Feat, Feats: g.feats, Count: g.counts,
 		Edges: func(l *tick.Level) (west, north, east, south float64) { return g.land(l).edges() },
+		Sea:   func(l *tick.Level) int32 { return g.seaLevel(g.land(l)) },
 	}
 	g.goods.Loot.Lucky = o.LuckyLoot
 	g.goods.Decided = func(l *tick.Level) *blocks.Settings { return &g.land(l).settings.Blocks }

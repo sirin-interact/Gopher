@@ -12,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/weather"
 )
 
 // known holds what the rules refer to by name. What a version lacks is air or None.
@@ -35,7 +36,7 @@ type known struct {
 	hovers                                 entity.Slot // whether an entity knows no gravity
 	fuse, fused                            entity.Slot // of lit TNT: the ticks left, and the block it looks like
 
-	biomes []climate
+	biomes []weather.Climate
 }
 
 // tame are the classes that count as monsters where they appear, but do no harm.
@@ -58,16 +59,11 @@ func (b *Blocks) settings(folder string, name key.Key) (s settings, err error) {
 	return s, err
 }
 
-type climate struct {
-	rain   bool
-	warmth float32
-}
-
-func (k *known) climate(biome registry.ID) (rain bool, warmth float32) {
+func (k *known) climate(biome registry.ID) weather.Climate {
 	if biome < 0 || int(biome) >= len(k.biomes) {
-		return false, 1
+		return weather.Of(nil)
 	}
-	return k.biomes[biome].rain, k.biomes[biome].warmth
+	return k.biomes[biome]
 }
 
 func (b *Blocks) findKnown() error {
@@ -124,14 +120,9 @@ func (b *Blocks) findKnown() error {
 		b.dyes = append(b.dyes, strings.ToLower(name))
 	}
 	if biomes := b.data.Reg["minecraft:worldgen/biome"]; biomes != nil {
-		k.biomes = make([]climate, len(biomes.Values))
+		k.biomes = make([]weather.Climate, len(biomes.Values))
 		for i, values := range biomes.Values {
-			if values == nil {
-				continue
-			}
-			k.biomes[i].rain, _ = values.Bool("has_precipitation")
-			warmth, _ := values.Float64("temperature")
-			k.biomes[i].warmth = float32(warmth)
+			k.biomes[i] = weather.Of(values)
 		}
 	}
 	return nil

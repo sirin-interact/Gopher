@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"fmt"
 	"math"
 	"testing"
 
@@ -343,6 +344,13 @@ func TestRained(t *testing.T) {
 		b.look(b.rooms[0])
 		b.data.Reg[biomes].Values = []*nbt.Compound{biteBiome(c.wet, c.warmth)}
 		equal(t, name, b.rained(b.rooms[0], c.at), c.want)
+	}
+	sky.raining = true
+	b.data.Reg[biomes].Values = []*nbt.Compound{biteBiome(true, 0.25)}
+	for sea, want := range map[int32]bool{usualSea: true, -63: false} { // it gets colder above it
+		b.env.Sea = func(*tick.Level) int32 { return sea }
+		b.look(b.rooms[0])
+		equal(t, fmt.Sprintf("a forest above a sea at %d", sea), b.rained(b.rooms[0], geom.BlockPos{Y: 102}), want)
 	}
 	b.data.Reg[biomes].Values = nil
 	equal(t, "nothing known about the biome", b.rained(b.rooms[0], geom.BlockPos{Y: 63}), false)
