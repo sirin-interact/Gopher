@@ -26,30 +26,34 @@ var (
 	errProxyHeader = errors.New("network: no valid PROXY header")
 )
 
-// origin returns the address of the client, which a proxy may know better than the socket.
-func (n *Network) origin(ctx context.Context, conn Socket) (netip.AddrPort, error) {
-	remote := netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), 0) // of a unix socket
+// origin returns the address of the client, which a proxy may know better than the socket, and that of such a proxy.
+func (n *Network) origin(ctx context.Context, conn Socket) (remote, balancer netip.AddrPort, err error) {
+	remote = netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), 0) // of a unix socket
 	if tcp, ok := conn.RemoteAddr().(*net.TCPAddr); ok {
-		remote = tcp.AddrPort()
+		remote = unmapped(tcp.AddrPort())
+		balancer = remote
 	}
-	if n.ProxyProtocol {
-		defer context.AfterFunc(ctx, func() { conn.Close() })()
-		if err := conn.SetReadDeadline(time.Now().Add(proxyHeaderWait)); err != nil {
-			return remote, fmt.Errorf("network: %w", err)
-		}
-		source, err := readProxyHeader(conn)
-		if err != nil {
-			return remote, err
-		}
-		if source.IsValid() {
-			remote = source
-		}
-		if err := conn.SetReadDeadline(time.Time{}); err != nil {
-			return remote, fmt.Errorf("network: %w", err)
-		}
+	if !n.ProxyProtocol {
+		return remote, netip.AddrPort{}, nil
 	}
-	return netip.AddrPortFrom(remote.Addr().Unmap(), remote.Port()), nil
+	defer context.AfterFunc(ctx, func() { conn.Close() })()
+	if err := conn.SetReadDeadline(time.Now().Add(proxyHeaderWait)); err != nil {
+		return remote, balancer, fmt.Errorf("network: %w", err)
+	}
+	source, err := readProxyHeader(conn)
+	if err != nil {
+		return remote, balancer, err
+	}
+	if source.IsValid() {
+		remote = unmapped(source)
+	}
+	if err := conn.SetReadDeadline(time.Time{}); err != nil {
+		return remote, balancer, fmt.Errorf("network: %w", err)
+	}
+	return remote, balancer, nil
 }
+
+func unmapped(a netip.AddrPort) netip.AddrPort { return netip.AddrPortFrom(a.Addr().Unmap(), a.Port()) }
 
 // readProxyHeader reads exactly the header. The result is not valid when the proxy speaks for itself.
 func readProxyHeader(r io.Reader) (netip.AddrPort, error) {

@@ -299,9 +299,9 @@ func (b *Beings) Scald(e *entity.Entity, block geom.BlockPos) { b.Ents.Scald(e, 
 
 func (b *Beings) Douse(e *entity.Entity) bool { return b.Ents.Douse(e) }
 
-func (b *Beings) PlayerNear(l *tick.Level, at geom.Vec3, distance float64) bool {
+func (b *Beings) PlayerNear(l *tick.Level, at geom.Vec3, distance float64, draws bool) bool {
 	for _, p := range b.Ents.Players() {
-		if between(p.Entity.Body.Pos, at) < distance*distance && p.Mode != entities.Spectator && p.Entity.Dim == l.Dim.Key {
+		if (distance < 0 || between(p.Entity.Body.Pos, at) < distance*distance) && p.Mode != entities.Spectator && !(draws && p.Unnoticed) && p.Entity.Dim == l.Dim.Key {
 			return true
 		}
 	}

@@ -2755,6 +2755,7 @@ func TestRavagerAndShields(t *testing.T) {
 			*x = Ravager{}
 			p.Inventory.Set(inventorySlots[OffHand], b.stack("shield", 1))
 			m.deeds = append(m.deeds[:0], deed{do: strikes, other: p.ID})
+			b.amid = true
 			b.carryOut(b.level, e.ID)
 			equal(t, "ticks of the bite", x.Bite, int32(ravagerBites))
 			want := thrown[0]
@@ -2764,11 +2765,13 @@ func TestRavagerAndShields(t *testing.T) {
 				pushes++
 				want = thrown[1]
 			}
+			v := p.Body.Vel
+			b.tickPlayer(b.roomOf(p.Entity), p)
 			heard, _ := last[*out.EntityVelocity](client.got)
 			if heard == nil {
 				heard = &out.EntityVelocity{}
 			}
-			if v := p.Body.Vel; math.Hypot(v.X-want.X, v.Z-want.Z) > 1e-4 || math.Abs(v.Y-want.Y) > 1e-4 || math.Abs(heard.Vel.Z-want.Z*told) > 1e-4 {
+			if math.Hypot(v.X-want.X, v.Z-want.Z) > 1e-4 || math.Abs(v.Y-want.Y) > 1e-4 || math.Abs(heard.Vel.Z-want.Z*told) > 1e-4 {
 				t.Fatalf("stunned for %d ticks it throws with %v and tells of %v, want %v", x.Stun, v, heard.Vel, want)
 			}
 		}

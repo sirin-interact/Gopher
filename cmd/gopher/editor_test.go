@@ -360,7 +360,7 @@ func testGuard(t *testing.T, version string) {
 	summon := func(p geom.BlockPos) { e.command(fmt.Sprintf("minecraft:summon cow %d %d %d", p.X, p.Y, p.Z)) }
 	summon(at(16, 0, 3))
 	summon(at(2, 0, 3))
-	e.alice.sees("minecraft:cow")
+	e.alice.until("a cow", func() bool { return cows() > 0 })
 	if n := cows(); n != 1 {
 		t.Errorf("%d cows, want the one outside", n)
 	}

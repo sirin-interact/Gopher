@@ -335,6 +335,7 @@ func (b *lab) pass(n int) {
 		intents []tick.Intent
 	}
 	for range n {
+		b.amid = true
 		b.findEnds(tk)
 		b.tickLeads(tk)
 		m := motion{b.Entities}

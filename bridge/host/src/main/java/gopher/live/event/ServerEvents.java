@@ -25,6 +25,7 @@ import gopher.live.Enums;
 import gopher.live.HostIcon;
 import gopher.live.Live;
 import gopher.live.LiveModule;
+import gopher.live.LiveServer;
 import gopher.live.player.Addresses;
 import gopher.live.player.HostGuest;
 import gopher.synth.Constructors;
@@ -301,7 +302,7 @@ final class ServerEvents {
         PaperServerListPingEvent event;
         try {
             event = (PaperServerListPingEvent) PING.invokeExact(client, motd, e.online(), e.max(),
-                    version, e.protocol(), icon, "");
+                    version, e.protocol(), icon, ((LiveServer) Bukkit.getServer()).getContact());
         } catch (Throwable failure) {
             throw Failures.unchecked(failure);
         }

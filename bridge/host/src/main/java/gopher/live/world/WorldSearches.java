@@ -2,6 +2,7 @@ package gopher.live.world;
 
 import gopher.live.Live;
 import gopher.live.event.SearchEvents;
+import gopher.value.item.Stacks;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
 import gopher.value.nbt.NbtReader;
@@ -29,6 +30,7 @@ import java.util.function.Predicate;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.Keyed;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.block.Biome;
@@ -38,6 +40,9 @@ import org.bukkit.generator.structure.GeneratedStructure;
 import org.bukkit.generator.structure.Structure;
 import org.bukkit.generator.structure.StructurePiece;
 import org.bukkit.generator.structure.StructureType;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.map.MapCursor;
+import org.bukkit.map.MapView;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.util.BiomeSearchResult;
 import org.bukkit.util.BoundingBox;
@@ -101,7 +106,7 @@ public final class WorldSearches {
     public record Ruin(Structure getStructure, BoundingBox getBoundingBox, Collection<StructurePiece> getPieces,
             PersistentDataContainer getPersistentDataContainer) implements GeneratedStructure {}
 
-    static Object find(HostWorld self, Location at, String what, Compound question) {
+    public static Object find(HostWorld self, Location at, String what, Compound question) {
         return NbtReader.network(Live.core().worldFind(Places.toWire(at.getWorld() == null ? Places.in(self, at) : at), what,
                 NbtWriter.network(question)));
     }
@@ -134,22 +139,32 @@ public final class WorldSearches {
         }).toList();
     }
 
-    /** Plugins may have a say in the searches of others. */
-    private static StructureSearchResult nearest(
-            HostWorld self, Location from, Collection<String> names, int chunks, boolean unexplored) {
+    /** What to look for, unless somebody knows the place already. */
+    private record Hunt(Collection<String> names, int chunks, boolean unexplored, FoundStructure known) {}
+
+    /** Plugins may have a say in the searches of others. It is null when there is to be none. */
+    private static Hunt hunt(HostWorld self, Location from, Collection<String> names, int chunks, boolean unexplored) {
         if (!SearchEvents.heard()) {
-            return nearest(self, from, names, chunks);
+            return new Hunt(names, chunks, unexplored, null);
         }
         List<Structure> usual = behind(names);
         StructuresLocateEvent event = SearchEvents.ask(Places.in(self, from), usual, chunks, unexplored);
         if (event.isCancelled()) {
             return null;
         }
-        if (event.getResult() != null) {
-            return new FoundStructure(event.getResult().structure(), event.getResult().pos().toLocation(self));
-        }
         boolean same = event.getStructures().equals(usual);
-        return nearest(self, from, same ? names : SearchEvents.names(event.getStructures()), event.getRadius());
+        return new Hunt(same ? names : SearchEvents.names(event.getStructures()), event.getRadius(), event.shouldFindUnexplored(),
+                event.getResult() == null ? null
+                        : new FoundStructure(event.getResult().structure(), event.getResult().pos().toLocation(self)));
+    }
+
+    private static StructureSearchResult nearest(
+            HostWorld self, Location from, Collection<String> names, int chunks, boolean unexplored) {
+        Hunt hunt = hunt(self, from, names, chunks, unexplored);
+        if (hunt == null) {
+            return null;
+        }
+        return hunt.known() != null ? hunt.known() : nearest(self, from, hunt.names(), hunt.chunks());
     }
 
     private static StructureSearchResult nearest(HostWorld self, Location from, Collection<String> names, int chunks) {
@@ -160,23 +175,67 @@ public final class WorldSearches {
 
     public static StructureSearchResult locateNearestStructure(
             HostWorld self, Location from, Structure structure, int radius, boolean unexplored) {
-        return nearest(self, from, List.of(structures().getKeyOrThrow(structure).toString()), radius, unexplored);
+        return nearest(self, from, names(structure), radius, unexplored);
     }
 
     public static StructureSearchResult locateNearestStructure(
             HostWorld self, Location from, StructureType type, int radius, boolean unexplored) {
-        return nearest(self, from, structures().stream().filter(each -> each.getStructureType() == type)
-                .map(each -> structures().getKeyOrThrow(each).toString()).toList(), radius, unexplored);
+        return nearest(self, from, names(type), radius, unexplored);
     }
 
     @SuppressWarnings("deprecation")
     public static Location locateNearestStructure(
             HostWorld self, Location from, org.bukkit.StructureType type, int radius, boolean unexplored) {
+        StructureSearchResult found = nearest(self, from, names(type), radius, unexplored);
+        return found == null ? null : found.getLocation();
+    }
+
+    private static List<String> names(Structure structure) {
+        return List.of(structures().getKeyOrThrow(structure).toString());
+    }
+
+    private static List<String> names(StructureType type) {
+        return SearchEvents.names(structures().stream().filter(each -> each.getStructureType() == type).toList());
+    }
+
+    @SuppressWarnings("deprecation")
+    private static List<String> names(org.bukkit.StructureType type) {
         String name = type.getName().toLowerCase(Locale.ROOT);
         String known = RENAMED.getOrDefault(name, name);
-        StructureSearchResult found = nearest(self, from,
-                List.of((FAMILIES.contains(known) ? "#minecraft:" : "minecraft:") + known), radius, unexplored);
-        return found == null ? null : found.getLocation();
+        return List.of((FAMILIES.contains(known) ? "#minecraft:" : "minecraft:") + known);
+    }
+
+    public static ItemStack explorerMap(
+            HostWorld self, Location from, Structure structure, MapCursor.Type icon, int radius, boolean unexplored) {
+        return explorerMap(self, from, names(structure), icon, radius, unexplored);
+    }
+
+    public static ItemStack explorerMap(
+            HostWorld self, Location from, StructureType type, MapCursor.Type icon, int radius, boolean unexplored) {
+        return explorerMap(self, from, names(type), icon, radius, unexplored);
+    }
+
+    /** This form never answers with nothing. Without a structure the map stays empty, as in chests. */
+    @SuppressWarnings("deprecation")
+    public static ItemStack explorerMap(
+            HostWorld self, Location from, org.bukkit.StructureType type, int radius, boolean unexplored) {
+        ItemStack map = explorerMap(self, from, names(type), type.getMapIcon(), radius, unexplored);
+        return map == null ? new ItemStack(Material.MAP) : map;
+    }
+
+    private static ItemStack explorerMap(
+            HostWorld self, Location from, List<String> names, MapCursor.Type icon, int chunks, boolean unexplored) {
+        String mark = icon.getKey().toString();
+        Hunt hunt = hunt(self, from, names, chunks, unexplored);
+        if (hunt == null) {
+            return null;
+        }
+        Location known = hunt.known() == null ? null : hunt.known().getLocation();
+        Object map = find(self, Places.in(self, from), "treasure", Compound.builder()
+                .put("names", SearchEvents.names(behind(hunt.names()))).put("radius", hunt.chunks()).put("fresh", Nbt.flag(hunt.unexplored()))
+                .put("pos", known == null ? null : new int[] {known.getBlockX(), known.getBlockY(), known.getBlockZ()})
+                .put("decoration", mark).put("zoom", MapView.Scale.NORMAL.getValue()).build());
+        return map instanceof Compound item && !item.isEmpty() ? Stacks.fromForeign(item) : null;
     }
 
     public static BiomeSearchResult locateNearestBiome(

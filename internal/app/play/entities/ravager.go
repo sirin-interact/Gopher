@@ -259,7 +259,7 @@ func (s *Entities) ravagerThrowsBack(e, o *entity.Entity, throws bool) {
 		return
 	}
 	if push, ok := s.env.Listener.Shoving(o, e, ShovedByHit, strength, geom.Vec3{X: v.X - was.X, Y: v.Y - was.Y, Z: v.Z - was.Z}); ok && alive(o) {
-		s.hurl(o, plus(was, push))
+		s.SetVelocity(o, plus(was, push))
 	}
 }
 

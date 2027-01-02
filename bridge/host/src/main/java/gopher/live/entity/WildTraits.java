@@ -29,6 +29,7 @@ import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mob;
 import org.bukkit.entity.Panda;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Pose;
 import org.bukkit.entity.Sheep;
 import org.bukkit.entity.ZombieVillager;
 import org.bukkit.inventory.ItemStack;
@@ -143,11 +144,11 @@ public final class WildTraits {
         }
 
         public static boolean isSitting(HostEntity self) {
-            return since(self) < 0;
+            return self.getPose() == Pose.SITTING;
         }
 
         public static void setSitting(HostEntity self, boolean sitting) {
-            if (sitting != isSitting(self)) {
+            if (sitting != since(self) < 0) {
                 long now = Math.max(self.getWorld().getGameTime(), 1);
                 self.field(SINCE, sitting ? -now : now);
             }
@@ -604,6 +605,8 @@ public final class WildTraits {
     }
 
     public static final class OfDragon {
+        private static final String PODIUM = "podium";
+
         private OfDragon() {}
 
         public static int getDeathAnimationTicks(HostEntity self) {
@@ -621,9 +624,19 @@ public final class WildTraits {
 
         /** Where it lands. */
         public static Location getPodium(HostEntity self) {
+            if (self.field(PODIUM) instanceof Compound at && !at.isEmpty()) {
+                return new Location(self.getWorld(), at.decimal("x", 0), at.decimal("y", 0), at.decimal("z", 0));
+            }
             DragonBattle battle = getDragonBattle(self);
             Location portal = battle == null ? null : battle.getEndPortalLocation();
             return portal == null ? new Location(self.getWorld(), 0, 0, 0) : portal;
+        }
+
+        public static void setPodium(HostEntity self, Location at) {
+            if (at != null) {
+                at.checkFinite();
+            }
+            self.field(PODIUM, at == null ? Compound.EMPTY : Compound.of("x", at.getX()).with("y", at.getY()).with("z", at.getZ()));
         }
     }
 }

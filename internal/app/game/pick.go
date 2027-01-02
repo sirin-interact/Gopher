@@ -27,6 +27,9 @@ func (g *Game) pickEntity(p *person, m in.PickEntity) {
 	if e == nil || e == p.body.Entity || !g.entities.Reaches(p.body, e) || p.session.Viewer().Ignores(e.UUID) {
 		return
 	}
+	if m.Data && p.Creative() && p.session.May(gamemasters, "") {
+		g.commands.ShowProfile(player{p}, p.session.Level(), e)
+	}
 	g.pick(p, g.entities.Pick(e), &plugapi.Pick{Entity: e, Whole: m.Data})
 }
 

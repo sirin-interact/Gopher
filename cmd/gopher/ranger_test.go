@@ -184,7 +184,8 @@ func (x *eavesdropper) tempers() {
 func (x *eavesdropper) fuses(version string) {
 	x.Helper()
 	x.command("ranger fuses")
-	x.hears("Heard CreeperIgniteEvent CREEPER true", "A creeper burns true false", "Heard CreeperIgniteEvent CREEPER false")
+	x.hears("Heard CreeperIgniteEvent CREEPER true", "A creeper burns true false", "Heard CreeperIgniteEvent CREEPER false",
+		"The fuse of a creeper has burnt for 295", "The rest of it burns long false")
 	if version == "1.21.11" {
 		x.hears("A minecart burns true 80")
 	} else {

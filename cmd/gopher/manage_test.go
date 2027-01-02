@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/adapter/cli"
 	"github.com/sirin-interact/gopher/tools/bots/client"
 )
 
@@ -73,6 +74,18 @@ func (p *panel) call(method, params string) string {
 		p.t.Fatal(err)
 	}
 	return strings.TrimSuffix(strings.TrimPrefix(p.reads(`"id":7,`), `{"jsonrpc":"2.0","id":7,`), "}")
+}
+
+func TestPasswordOfTheKeystoreWithoutPlugins(t *testing.T) {
+	s := &site{line: cli.Line{JVM: []string{"-Xmx2G", "-Dmanagement.tls.keystore.password=old", "-Dmanagement.tls.keystore.password=word word"}}}
+	t.Setenv("_JAVA_OPTIONS", "")
+	if got := s.jvmFlag(keystoreFlag); got != "word word" {
+		t.Errorf("the start line says %q", got)
+	}
+	t.Setenv("_JAVA_OPTIONS", "-Xms1G -Dmanagement.tls.keystore.password=other")
+	if got := s.jvmFlag(keystoreFlag); got != "other" {
+		t.Errorf("the environment says %q", got)
+	}
 }
 
 func TestPanelComesBeforeTheServer(t *testing.T) {

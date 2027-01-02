@@ -155,16 +155,12 @@ func TestListenersPassOn(t *testing.T) {
 
 func TestBossesDoNotUsePortals(t *testing.T) {
 	eachVersion(t, func(b *lab) {
-		hears := b.s.Beings(b.ears)
-		to := &entities.Place{Level: b.land.Level}
-		for _, name := range []string{"wither", "ender_dragon", "cow"} {
+		for name, want := range map[string][2]bool{"wither": {true, false}, "ender_dragon": {true, true}, "cow": {}} {
 			e := b.summon(name, at(0, 80, 0), "{NoAI:1b}")
-			for _, cause := range []string{entities.ThroughNether, entities.ThroughEnd, entities.ThroughGateway, "PLUGIN", "COMMAND"} {
-				b.ears.calls = nil
-				want := name == "cow" || cause == "PLUGIN" || cause == "COMMAND"
-				if hears.Teleporting(e, to, cause) != want || (len(b.ears.calls) == 1) != want {
-					b.t.Errorf("%s with %s: asked %v", name, cause, b.ears.calls)
-				}
+			alone := b.s.Stays(e)
+			e.Extra.PutBool(savedTravels, true)
+			if got := [2]bool{alone, b.s.Stays(e)}; got != want {
+				b.t.Errorf("%s stays: %v, want %v without and with the leave of a plugin", name, got, want)
 			}
 		}
 	})

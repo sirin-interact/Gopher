@@ -46,6 +46,7 @@ class HostProcessTest {
     private static final int COMMANDS = 106;
     private static final int SETTINGS = 108;
     private static final int MESSAGE = 122;
+    private static final int WORLD_FIELD = 223;
     private static final int LIST = 343;
     private static final String TOKEN = "00112233445566778899aabbccddeeff";
 
@@ -134,6 +135,11 @@ class HostProcessTest {
             case MESSAGE -> {
                 in.i32();
                 heard.add(new String(in.bytes(), StandardCharsets.UTF_8));
+            }
+            case WORLD_FIELD -> {
+                in.i32();
+                in.str();
+                result.bytes(NbtWriter.network((byte) 0));
             }
             default -> throw new OpException(Err.UNSUPPORTED, "no op " + op + " in this test");
         }

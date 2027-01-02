@@ -55,6 +55,22 @@ func TestDeathsOfNamedBeings(t *testing.T) {
 	r.until("the obituary", func() bool { return r.log.count("Named entity ") == 1 && r.log.count("['Rex'/") == 1 })
 }
 
+// The official server writes down the deaths of villagers, but not of those that are zombies already.
+func TestDeathsOfVillagers(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {
+		r.do(func() { r.opt.Obituaries = Obituaries{Villagers: true} })
+		r.join("Alice")
+		r.run("execute at Alice run summon minecraft:zombie_villager ~ ~ ~ {NoAI:1b}")
+		r.run("execute at Alice run summon minecraft:villager ~ ~ ~ {NoAI:1b}")
+		r.run("kill @e[type=minecraft:zombie_villager]")
+		r.run("kill @e[type=minecraft:villager]")
+		r.until("the obituary", func() bool { return r.log.count("Villager Villager['Villager'/") == 1 })
+		if n := r.log.count("Villager ZombieVillager"); n != 0 {
+			t.Errorf("%d lines about a zombie", n)
+		}
+	})
+}
+
 func TestFallingBlocksDoubleInAnEndPortalWhenTheOwnerWantsIt(t *testing.T) {
 	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {
 		r.join("Alice")

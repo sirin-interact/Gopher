@@ -3,6 +3,7 @@ package entities
 import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 // Mode is a game mode, numbered as on the wire and on disk.
@@ -99,6 +100,7 @@ func (s *Entities) ForceMode(p *Player, m Mode) bool {
 
 // become changes the mode and what follows from it, and returns the one before.
 func (s *Entities) become(p *Player, m Mode, why ModeCause) (was Mode, ok bool) {
+	p.ModeNote = text.Text{}
 	if !m.Valid() || p.Mode == m || !s.asks(p, m, why) {
 		return p.Mode, false
 	}
@@ -208,7 +210,7 @@ func (s *Entities) SetGliding(p *Player, on bool) bool {
 	return true
 }
 
-// stand picks the pose a player wants and that fits where it is.
+// stand lets a player swim or not, and gives it its own pose.
 func (s *Entities) stand(r *room, p *Player) {
 	e := p.Entity
 	sprints := e.Flag(s.known.flags, flagSprinting)
@@ -219,11 +221,36 @@ func (s *Entities) stand(r *room, p *Player) {
 	if swims := sprints && wet && s.swims && !p.Abilities.Flying && e.Vehicle == 0; swims != e.Flag(s.known.flags, flagSwimming) && s.env.Listener.Swimming(e, swims) {
 		e.SetFlag(s.known.flags, flagSwimming, swims)
 	}
-	k := &s.known
-	if e.Body.Pose == k.sleeping {
+	s.takesPose(r, p)
+}
+
+// takesPose gives a player its own pose. Others still see for a tick what a plugin has lent it, so that one who lends it in every tick shows
+// nothing else.
+func (s *Entities) takesPose(r *room, p *Player) {
+	e, slot := p.Entity, s.known.pose
+	if e.Posed {
 		return
 	}
-	pose := k.standing
+	shown, lending := e.Meta[slot], p.lending
+	if pose, ok := s.stance(r.space, p); ok {
+		s.setPose(e, pose)
+	}
+	switch p.lending = p.lent && e.Meta[slot] != shown; {
+	case p.lending:
+		e.Set(slot, shown)
+	case lending:
+		e.Set(slot, e.Body.Pose)
+	}
+	p.lent = false
+}
+
+// stance picks the pose a player wants and that fits where it is. It reports false when none does.
+func (s *Entities) stance(sp *entity.Space, p *Player) (pose uint8, ok bool) {
+	k, e := &s.known, p.Entity
+	if p.sleeps && e.Vehicle == 0 {
+		return k.sleeping, true
+	}
+	pose = k.standing
 	switch {
 	case e.Vehicle != 0:
 	case e.Flag(k.flags, flagSwimming):
@@ -236,17 +263,17 @@ func (s *Entities) stand(r *room, p *Player) {
 		pose = k.crouching
 	}
 	// Swimming takes the least room, so that it fits wherever another pose does.
-	if chooses := p.Mode != Spectator && e.Vehicle == 0; !chooses || !s.fits(r.space, p, pose) {
-		if e.Vehicle == 0 && !s.fits(r.space, p, k.swimming) {
-			return
+	if chooses := p.Mode != Spectator && e.Vehicle == 0; !chooses || !s.fits(sp, p, pose) {
+		if e.Vehicle == 0 && !s.fits(sp, p, k.swimming) {
+			return 0, false
 		}
 		if chooses {
-			if pose = k.crouching; !s.fits(r.space, p, pose) {
+			if pose = k.crouching; !s.fits(sp, p, pose) {
 				pose = k.swimming
 			}
 		}
 	}
-	s.setPose(e, pose)
+	return pose, true
 }
 
 func (s *Entities) fits(sp *entity.Space, p *Player, pose uint8) bool {
@@ -255,15 +282,50 @@ func (s *Entities) fits(sp *entity.Space, p *Player, pose uint8) bool {
 	return sp.Free(box, s.feet(p.Entity, &p.Living))
 }
 
+// Pose puts anything into a pose for a plugin. A fixed one stays until the next call. Otherwise a player takes on its own again in its next
+// tick, and a mob as soon as it changes it by itself.
+func (s *Entities) Pose(e *entity.Entity, pose uint8, fixed bool) {
+	e.Posed = false
+	s.setPose(e, pose)
+	e.Posed = fixed // also when a listener has asked for something else
+	switch x := e.Logic.(type) {
+	case *Player:
+		if x.lent = !fixed; x.lending {
+			x.lending = false
+			e.Set(s.known.pose, e.Body.Pose)
+		}
+		if r := s.roomOf(e); e.Vehicle != 0 && r != nil { // or its eyes would be in the ground in its next turn
+			if v := r.ents.ByID(e.Vehicle); v != nil {
+				s.sit(r, v)
+			}
+		}
+	case *Mannequin:
+		x.pose = pose
+	}
+}
+
+// Unpose ends a fixed pose. A player takes on its own at once.
+func (s *Entities) Unpose(e *entity.Entity) {
+	e.Posed = false
+	if p, ok := e.Logic.(*Player); ok && alive(e) {
+		p.lent = false
+		s.takesPose(s.roomOf(e), p)
+	}
+}
+
 func (s *Entities) setPose(e *entity.Entity, pose uint8) {
-	if e.Body.Pose == pose {
+	if e.Body.Pose == pose || e.Posed {
 		return
 	}
-	s.env.Listener.Posed(e, pose)
-	size, _ := s.built(e, pose, false)
-	edit(e, func(b *entity.Body) { b.Pose, b.Size = pose, size })
-	e.Set(s.known.pose, pose)
-	if r := s.roomOf(e); r != nil {
-		r.ents.Moved(e)
+	was := e.Removed
+	if s.env.Listener.Posed(e, pose); e.Removed != was { // it is gone, or another one in another level
+		return
 	}
+	edit(e, func(b *entity.Body) { b.Pose = pose })
+	e.Set(s.known.pose, pose)
+	if l := LivingOf(e); l != nil && s.misfits(e, l) {
+		s.refit(e)
+		return
+	}
+	s.reshape(e)
 }

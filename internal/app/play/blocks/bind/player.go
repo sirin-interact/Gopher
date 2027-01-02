@@ -105,9 +105,14 @@ func (x player) fits(off, breaks bool, at geom.BlockPos) bool {
 }
 
 func (x player) Allowed(at geom.BlockPos, s registry.State) bool {
-	if x.p.Mode == entities.Spectator || x.h.Allows != nil && !x.h.Allows(x.p, at) {
-		return false
-	}
+	return x.Touches(at) && x.Puts(at, s)
+}
+
+func (x player) Touches(at geom.BlockPos) bool {
+	return x.p.Mode != entities.Spectator && (x.h.Allows == nil || x.h.Allows(x.p, at))
+}
+
+func (x player) Puts(at geom.BlockPos, s registry.State) bool {
 	now, _ := x.Level().Blocks.Get(at)
 	if x.h.table.In(s, x.h.masters) || x.h.table.In(now, x.h.masters) {
 		return x.Master()

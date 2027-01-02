@@ -436,6 +436,20 @@ func TestLoginsAreDeniedUntilThePluginsAreBack(t *testing.T) {
 	r.wantCode(ExitOK)
 }
 
+// TestNewLandWaitsOnceThePluginsHaveGone: it would lack what they add to it, and the next run makes it anyway.
+func TestNewLandWaitsOnceThePluginsHaveGone(t *testing.T) {
+	r := newRig(t, nil)
+	r.runUntilDone()
+	r.Stop(Command)
+	r.wantCode(ExitOK)
+	if p := r.Plugins(); !p.Wants(event.KindChunkGenerate) || p.Wants(99) {
+		t.Errorf("new land is wanted: %v, another event: %v", p.Wants(event.KindChunkGenerate), p.Wants(99))
+	}
+	if err := r.Plugins().FireAsync(t.Context(), &blockBreak{}); !errors.Is(err, port.ErrHostGone) {
+		t.Errorf("FireAsync after the end = %v", err)
+	}
+}
+
 func TestHostLostJustBeforeTheFirstTick(t *testing.T) {
 	r := newRig(t, nil)
 	r.onListen = func() {
@@ -796,6 +810,26 @@ func TestWatchdogSeesWhatArrives(t *testing.T) {
 	if log := r.log.String(); strings.Contains(log, "stuck") || len(r.exits) > 0 || len(r.crashReports()) > 0 {
 		t.Errorf("log: %s", log)
 	}
+}
+
+func TestWatchdogWarnsNobodyWhoDoesNotWantIt(t *testing.T) {
+	r := newRig(t, func(o *Options) { o.Watchdog = Watchdog{Warn: -1, Timeout: 500 * time.Millisecond} })
+	r.runUntilDone()
+	release := make(chan struct{})
+	r.Engine().Post(func() {
+		r.Engine().AddSerial(systemFunc{"endless", func(*tick.Tick) { <-release }})
+	})
+	select {
+	case <-r.exits:
+	case <-time.After(10 * time.Second):
+		t.Error("a stuck server was left alone")
+	}
+	if log := r.log.String(); strings.Contains(log, "WARN: The server has been stuck") || !strings.Contains(log, "Giving up") {
+		t.Errorf("log: %s", log)
+	}
+	r.Stop(Command)
+	close(release)
+	r.wantCode(ExitOK)
 }
 
 func TestWatchdogLeavesAQuietServerAlone(t *testing.T) {

@@ -1,14 +1,17 @@
 package plugapi
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/cmds"
+	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/play/places"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -37,6 +40,31 @@ func TestPlayersSpin(t *testing.T) {
 	})
 }
 
+// TestFuseOfCreepers sets for how long the fuse of a creeper has burnt, and no longer than it can.
+func TestFuseOfCreepers(t *testing.T) {
+	r := newRig(t)
+	r.do(func() {
+		core := r.api.Core()
+		creeper, err := core.WorldSpawn(r.here(6, 1, 6), r.typeOf("creeper"), nil, "CUSTOM")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for set, want := range map[int32]int32{12: 12, -3: 0, 9999: 30} {
+			if err := core.EntitySetMeta(creeper, "swell", set); err != nil {
+				t.Error(err)
+			}
+			if v, err := core.EntityMeta(creeper, "swell"); v != want || err != nil {
+				t.Errorf("a fuse set to %d has burnt for %v ticks, %v", set, v, err)
+			}
+		}
+		_ = core.EntitySetMeta(creeper, "Fuse", int16(-5))
+		_ = core.EntitySetMeta(creeper, "swell", int32(1))
+		if v, _ := core.EntityMeta(creeper, "swell"); v != int32(0) {
+			t.Errorf("a fuse without a length has burnt for %v ticks", v)
+		}
+	})
+}
+
 // TestFieldsOfTheGame reads and changes what belongs to the game and not to a file.
 func TestFieldsOfTheGame(t *testing.T) {
 	r := newRig(t)
@@ -45,7 +73,7 @@ func TestFieldsOfTheGame(t *testing.T) {
 		core := r.api.Core()
 		cow := r.spawnCow(r.here(3, 1, 3))
 		for name := range views {
-			if slices.Contains([]string{"alight", "synced", "wishes", "friction", "inPeace", "leavesPeace", "weight", "gills", "alone", "passage"}, name) { // everything can be, and has some
+			if slices.Contains([]string{"alight", "synced", "wishes", "friction", "inPeace", "leavesPeace", "weight", "gills", "alone", "heading", "hurtDirection", "passage", "stance", "unseen"}, name) { // everything can be, and has some
 				continue
 			}
 			if v, err := core.EntityMeta(cow, name); err != nil || v.(*nbt.Compound).Len() != 0 {
@@ -193,7 +221,6 @@ func TestWhatBeingsTell(t *testing.T) {
 		if err := core.EntitySetMeta(cow, "alone", int32(30)); err != nil {
 			t.Error(err)
 		}
-		r.wantErr("a player alone", core.EntitySetMeta(c.id, "alone", int32(30)), ErrArgument)
 		r.wantErr("a light cow", core.EntitySetMeta(cow, "weight", 0.5), ErrUnsupported)
 		for _, x := range []struct {
 			id    int32
@@ -202,6 +229,38 @@ func TestWhatBeingsTell(t *testing.T) {
 		}{{cow, "alone", int32(30)}, {cow, "weight", 0.08}, {cow, "gills", int8(0)}, {c.id, "weight", 0.08}, {c.id, "gills", int8(0)}} {
 			if v, err := core.EntityMeta(x.id, x.field); err != nil || v != x.want {
 				t.Errorf("%s of %d is %v, %v, want %v", x.field, x.id, v, err, x.want)
+			}
+		}
+	})
+}
+
+// TestHarm tells what hurts somebody while plugins are asked about it.
+func TestHarm(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.do(func() {
+		core := r.api.Core()
+		harm := func(id int32) string {
+			v, err := core.EntityMeta(id, "harm")
+			if err != nil {
+				t.Error(err)
+			}
+			return nbt.Format(v)
+		}
+		heard := ""
+		r.host.On(event.KindEntityDamage, func(e event.Event) { heard = harm(e.(*event.EntityDamage).ID) })
+		kind := r.entities.Damage("minecraft:cactus")
+		for _, x := range []struct {
+			src  entities.Source
+			want string
+		}{
+			{entities.Source{Type: kind.Type, By: r.people[entity.ID(c.id)].body.Entity}, fmt.Sprintf("{type:%d,by:%d,direct:-1}", kind.Type, c.id)},
+			{entities.Source{Type: kind.Type, At: &geom.Vec3{X: 1, Y: 2, Z: 3}}, fmt.Sprintf("{type:%d,by:-1,direct:-1,at:[1.0d,2.0d,3.0d]}", kind.Type)},
+		} {
+			cow := r.spawnCow(r.here(3, 1, 3))
+			r.entities.Hurt(r.levels[0].Ents.ByID(entity.ID(cow)), x.src, 1)
+			if heard != x.want || harm(cow) != "{}" {
+				t.Errorf("harmed by %s, want %s, and %s after it", heard, x.want, harm(cow))
 			}
 		}
 	})
@@ -269,6 +328,41 @@ func TestShouldersAndBeds(t *testing.T) {
 		if v, err := core.EntityOrder(c.id, "lie", nbt.NewCompound().Put("pos", []int32{far.X, far.Y, far.Z})); err != nil || v != truth(true) {
 			t.Errorf("a bed in land that is not loaded yet: %v, %v", v, err)
 		}
+	})
+}
+
+// TestPosesAreFixed gives a player and a cow poses that they keep.
+func TestPosesAreFixed(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.do(func() {
+		core := r.api.Core()
+		cow, lies := r.spawnCow(r.here(3, 1, 3)), int32(r.api.game.Entities.Types.Pose("sleeping"))
+		for _, id := range []int32{c.id, cow} {
+			is := func(what string, pose int32, fixed bool) {
+				t.Helper()
+				want := nbt.NewCompound().Put("pose", pose).PutBool("fixed", fixed)
+				if v, err := core.EntityMeta(id, "stance"); err != nil || !nbt.Equal(v, want) {
+					t.Errorf("%s: %v, %v", what, v, err)
+				}
+			}
+			set := func(v *nbt.Compound) {
+				if err := core.EntitySetMeta(id, "stance", v); err != nil {
+					t.Error(err)
+				}
+			}
+			is("at first", 0, false)
+			set(nbt.NewCompound().Put("pose", lies).PutBool("fixed", true))
+			is("fixed", lies, true)
+			if e, err := r.api.entity(id); err != nil || r.api.flagsOf(e)&(1<<FlagSleeping) != 0 {
+				t.Errorf("%d sleeps in its pose: %v", id, err)
+			}
+			set(nbt.NewCompound())
+		}
+		if v, _ := core.EntityMeta(c.id, "stance"); !nbt.Equal(v, nbt.NewCompound().Put("pose", int32(0)).PutBool("fixed", false)) {
+			t.Errorf("a player does not stand up: %v", v)
+		}
+		r.wantErr("no such pose", core.EntitySetMeta(cow, "stance", nbt.NewCompound().Put("pose", int32(-1))), ErrArgument)
 	})
 }
 

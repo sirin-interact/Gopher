@@ -467,7 +467,7 @@ func regionalTurns(t *testing.T, data *registry.Data) {
 			s.raw(wheat, "wheat")
 			s.raw(block.Add(soil, 4, 0, 4), "water")
 			from := len(mine.list)
-			mine.list = append(mine.list, pick{pickBlock, wheat, l.get(wheat)}, pick{pickBlock, soil, l.get(soil)})
+			mine.list = append(mine.list, pick{kind: pickBlock, at: wheat, state: l.get(wheat)}, pick{kind: pickBlock, at: soil, state: l.get(soil)})
 			mine.chunks = append(mine.chunks, picked{0, c.Pos, 0, from, len(mine.list)})
 			if conduits && (int64(p.X)+int64(p.Z))%conduitEvery == 0 {
 				at = block.Add(p, 0, 32, 0)

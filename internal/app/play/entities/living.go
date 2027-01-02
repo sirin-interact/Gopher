@@ -23,7 +23,8 @@ type Living struct {
 	Attributes
 	Health, Absorption float32
 	Invulnerable       bool
-	Jumping            bool // a request to jump, independent of the keys the client reports
+	Jumping            bool    // a request to jump, independent of the keys the client reports
+	HurtFrom           float32 // degrees from where a player looks to the side from which the last hit came
 	jumpWait           uint8
 	Air                int32
 	Fire               int32   // ticks it still burns, below 0 while it cannot catch fire
@@ -60,6 +61,7 @@ type Living struct {
 	blamedAt int32
 	hurtBy   entity.UUID // who hurt it last, also by accident
 	hurtAt   int32
+	acted    int32       // age from which on it has done nothing, as far as plugins can tell, for what is no mob
 	hearsay  bool        // hurtBy is from a file, and the other one may come later
 	slayer   entity.UUID // the last player who hurt it, or whose wolf did
 	slainAt  int32
@@ -466,6 +468,9 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 		if l.Fire = min(l.Fire, 0); !isMob { // the body of a mob is seen burning on
 			s.flame(e, false)
 		}
+		if isMob {
+			leavesBed(s, e, m, nil)
+		}
 		if d.Unseen {
 			s.cryOut(e, d.Cry)
 		} else {
@@ -574,7 +579,9 @@ func (s *Entities) lastCry(e *entity.Entity) Cry {
 func (s *Entities) Fall(e *entity.Entity, c Cry) {
 	s.cryOut(e, c)
 	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.death})
-	s.setPose(e, s.known.dying)
+	if !isPlayer(e) { // whose clients let it fall over by themselves
+		s.setPose(e, s.known.dying)
+	}
 }
 
 func (s *Entities) cryOut(e *entity.Entity, c Cry) {

@@ -48,9 +48,19 @@ func (a *Atlas) settle(r *Reader, c carried, q *chart.Quest) {
 
 // Point is Lead to a place that somebody has named. The map is empty but for the mark.
 func (a *Atlas) Point(st item.Stack, dim key.Key, zoom uint8, q chart.Quest, to geom.BlockPos) item.Stack {
-	m := chart.New(a.next(), dim, float64(to.X), float64(to.Z), zoom)
+	var found port.Found
+	found.At.X, found.At.Z = to.X, to.Z
+	return a.Reveal(st, dim, zoom, q, found)
+}
+
+// Reveal is Lead to a place that has been found already. Without pixels the map is empty but for the mark.
+func (a *Atlas) Reveal(st item.Stack, dim key.Key, zoom uint8, q chart.Quest, to port.Found) item.Stack {
+	m := chart.New(a.next(), dim, float64(to.At.X), float64(to.At.Z), zoom)
+	if to.Pixels == nil {
+		to.X, to.Z = m.X, m.Z
+	}
 	m.Unlimited, m.Quest = true, &q
-	m.Reach(to.X, to.Z, m.X, m.Z, nil)
+	m.Reach(to.At.X, to.At.Z, to.X, to.Z, to.Pixels)
 	if a.opt.Data.Items[st.Item].Key == "minecraft:map" {
 		st = a.opt.Items.Transmute(st, a.filled, st.Count)
 	}

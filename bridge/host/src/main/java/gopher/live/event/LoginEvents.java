@@ -165,7 +165,7 @@ final class LoginEvents {
 
     private static void validate(Events.PlayerLogin e, HostPlayer player) {
         boolean allowed = is(e, Admission.ALLOWED);
-        HostGuest.Login connection = HostGuest.login(player.getPlayerProfile(), e.info().address(), e.host(), false);
+        HostGuest.Login connection = HostGuest.login(player, e.info().address(), e.host());
         PlayerConnectionValidateLoginEvent event =
                 new PlayerConnectionValidateLoginEvent(connection, allowed ? null : Wire.text(e.kick()));
         EventBridge.call(e, event);

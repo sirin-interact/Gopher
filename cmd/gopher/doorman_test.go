@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"errors"
+	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -35,6 +37,9 @@ func testDoorman(t *testing.T, version string) {
 		t.Fatal(err)
 	}
 	r := k.start(t, folder)
+	if r.status(); version == newest() {
+		r.says("ask owner@doorman.example about the server")
+	}
 	refused := func(name, why string) {
 		t.Helper()
 		if _, err := r.dial(client.Options{Name: name}); err == nil || !strings.Contains(err.Error(), why) {
@@ -82,6 +87,60 @@ func testDoorman(t *testing.T, version string) {
 	if strings.Contains(r.output(), "Could not pass event") || strings.Contains(r.output(), "[missing]") {
 		t.Error("an event did not work")
 	}
+}
+
+// TestDoormanBehindAProxy has a player who comes through a proxy like HAProxy, which says first for whom it speaks.
+func TestDoormanBehindAProxy(t *testing.T) {
+	for _, version := range endVersions() {
+		t.Run(version, func(t *testing.T) { testDoormanBehindAProxy(t, version) })
+	}
+}
+
+func testDoormanBehindAProxy(t *testing.T, version string) {
+	jar := filepath.Join(filepath.Dir(hostProgram()), "..", "testPlugins", "doorman.jar")
+	if _, err := os.Stat(jar); hostProgram() == "" || err != nil {
+		t.Skip("the test plugins are not built")
+	}
+	k := *endToEnd(t, version)
+	k.args = hostOptions
+	folder := k.pluginFolder(t, "", jar)
+	if err := errors.Join(os.MkdirAll(filepath.Join(folder, "config"), 0o755),
+		os.WriteFile(filepath.Join(folder, "config", "paper-global.yml"), []byte("_version: 32\nproxies:\n  proxy-protocol: true\n"), 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	r := k.start(t, folder)
+	front, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer front.Close()
+	server, sockets := r.addr, make(chan net.Addr, 1)
+	go func() {
+		client, err := front.Accept()
+		if err != nil {
+			return
+		}
+		defer client.Close()
+		back, err := net.Dial("tcp", server)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer back.Close()
+		sockets <- back.LocalAddr()
+		io.WriteString(back, "PROXY TCP4 198.51.100.7 192.0.2.1 5000 25565\r\n")
+		go io.Copy(back, client)
+		io.Copy(client, back)
+	}()
+	r.addr = front.Addr().String()
+	alice := r.join(client.Options{Name: "Alice"})
+	alice.must("arrive", alice.Ready(soon(t)))
+	proxy := (<-sockets).String()
+	for _, step := range []string{"early", "late", "guest", "player"} {
+		r.says(step + " through " + proxy + " for 198.51.100.7")
+	}
+	r.command("stop")
+	r.wantEnd(exitOK)
 }
 
 // talkToTraveller lets the plugin use everything that a client understands while it is being configured, twice.
