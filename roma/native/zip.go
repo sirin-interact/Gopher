@@ -176,6 +176,9 @@ type inflater struct {
 	body bool   // the header is done
 	tail bool   // the packed data are done
 
+	began bool // whether first is known, the first byte of the packed data, which says how they begin
+	first byte
+
 	in, out []byte
 	taken   int // of in
 	put     int // into out
@@ -201,7 +204,11 @@ func (s *source) ReadByte() (byte, error) {
 		}
 	}
 	x.taken++
-	return x.in[x.taken-1], nil
+	c := x.in[x.taken-1]
+	if !x.began {
+		x.began, x.first = true, c
+	}
+	return c, nil
 }
 
 func (s *source) Read(b []byte) (int, error) {
@@ -325,10 +332,8 @@ func (x *inflater) run(in, out []byte) (used, written int, err error) {
 		case io.EOF:
 			x.tail = true
 		default:
-			x.err = errors.New("invalid stored block lengths")
-			if k, _ := errors.AsType[flate.CorruptInputError](e); k >= 0 {
-				x.err = errors.New("invalid code lengths set")
-			}
+			// Go does not say what is wrong. Most often something is no packed data at all, and its first byte tells what zlib would complain about.
+			x.err = errors.New([...]string{"invalid stored block lengths", "invalid distance too far back", "invalid code lengths set", "invalid block type"}[x.first>>1&3])
 			return x.taken, x.put, x.err
 		}
 	}
